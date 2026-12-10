@@ -4,6 +4,7 @@ import { config as loadDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
+  KoiosProvider,
   MeshWallet,
   type NetworkInput,
   YaciProvider,
@@ -25,20 +26,26 @@ export type Network = keyof typeof NETWORK_IDS;
 const demeterUrl = (network: Network, apiKey: string) =>
   `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
 
-// How this project reaches the chain. The choice is driven entirely by the
-// shared ../.env, which is the cardano-init interface contract's connection
-// seam — this code never names the tool that wrote it:
+// Koios names its public instances by subdomain; mainnet is "api".
+const KOIOS_NETWORKS = { preview: "preview", preprod: "preprod", mainnet: "api" } as const;
+
+// How this project reaches the chain. The choice is driven by the shared
+// ../.env (the connection seam) and the optional keys in .env.local:
 //
-//   • INDEXER_URL set → a local devnet is up (e.g. Yaci DevKit). Use a
-//     YaciProvider against its Blockfrost-compatible API; no API key is
-//     needed, and the devnet's faucet (YACI_ADMIN_URL) can fund wallets.
-//   • INDEXER_URL absent → Demeter's Blockfrost-compatible API, which needs
-//     DEMETER_API_KEY.
-export type ChainProvider = BlockfrostProvider | YaciProvider;
+//   1. INDEXER_URL set → a local devnet is up (e.g. Yaci DevKit). Use a
+//      YaciProvider against its Blockfrost-compatible API; no key is needed,
+//      and the devnet's faucet (YACI_ADMIN_URL) can fund wallets.
+//   2. DEMETER_API_KEY set → Demeter's Blockfrost-compatible API.
+//   3. BLOCKFROST_API_KEY set → Blockfrost (its project id names the network).
+//   4. Otherwise → Koios, the public fallback. It works without a key at a
+//      lower rate limit; KOIOS_API_KEY (a free Koios token) raises it.
+export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost-key"; projectId: string }
+  | { kind: "koios"; network: (typeof KOIOS_NETWORKS)[Network]; token?: string };
 
 export type GiftCardEnv = {
   network: Network;
@@ -57,10 +64,10 @@ export type EnvResult =
  * and the gitignored `.env.local` for secrets) without overriding anything
  * already set in `process.env`.
  *
- * Connecting to a local devnet (INDEXER_URL set): requires MNEMONIC.
- * Connecting to Demeter (INDEXER_URL absent): requires DEMETER_API_KEY and
- * MNEMONIC. CARDANO_NETWORK is optional (preview | preprod | mainnet;
- * default preview).
+ * Requires MNEMONIC in every mode. The provider is the local devnet when
+ * INDEXER_URL is set, else Demeter or Blockfrost when their key is set, else
+ * Koios (KOIOS_API_KEY optional). CARDANO_NETWORK is optional (preview |
+ * preprod | mainnet; default preview).
  */
 export function loadEnv(
   envFiles = ["../.env", ".env.local", ".env"],
@@ -77,21 +84,24 @@ export function loadEnv(
   if (!(network in NETWORK_IDS))
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
 
-  // The connection seam: a local devnet (INDEXER_URL) wins over Demeter.
+  // The connection seam: a local devnet (INDEXER_URL) wins, then any key set,
+  // then keyless Koios.
+  const key = (name: string) => (process.env[name] ?? "").trim();
+  const net: Network = network in NETWORK_IDS ? network : "preview";
   let provider: ProviderConfig;
   if (indexerUrl) {
-    const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
+    const adminUrl = key("YACI_ADMIN_URL");
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
+  } else if (key("DEMETER_API_KEY")) {
+    provider = { kind: "blockfrost", url: demeterUrl(net, key("DEMETER_API_KEY")) };
+  } else if (key("BLOCKFROST_API_KEY")) {
+    provider = { kind: "blockfrost-key", projectId: key("BLOCKFROST_API_KEY") };
   } else {
-    const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
-    provider = {
-      kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
-    };
+    const token = key("KOIOS_API_KEY");
+    provider = { kind: "koios", network: KOIOS_NETWORKS[net], token: token || undefined };
   }
 
-  // A signing wallet is needed in both modes.
+  // A signing wallet is needed in every mode.
   if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
   if (missing.length > 0) return { ok: false, missing };
 
@@ -114,8 +124,18 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
-  // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider(config.url);
+  if (config.kind === "koios") {
+    // No token: Koios's public tier. The two-argument form sends the token as
+    // a Bearer header.
+    return config.token
+      ? new KoiosProvider(config.network, config.token)
+      : new KoiosProvider(config.network);
+  }
+  // A project id selects Blockfrost itself; a URL selects Mesh's
+  // custom-endpoint mode (Demeter).
+  return config.kind === "blockfrost-key"
+    ? new BlockfrostProvider(config.projectId)
+    : new BlockfrostProvider(config.url);
 }
 
 /**
@@ -177,7 +197,7 @@ export function saveDeployment(
 }
 
 /**
- * Wire up a provider (Yaci devnet or Demeter, per the environment) and a
+ * Wire up a provider (devnet, Demeter, Blockfrost or Koios, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
 export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
@@ -280,7 +300,7 @@ export async function waitUntil(
 
 /**
  * On a local Yaci devnet, fund an address from the built-in faucet so a fresh
- * wallet has something to spend. No-op on Demeter (use a pre-funded wallet
+ * wallet has something to spend. No-op on a public network (use a pre-funded wallet
  * there). Requires YACI_ADMIN_URL to have been published to ../.env by the
  * devnet's `just dev`.
  *
