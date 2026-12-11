@@ -110,9 +110,11 @@ export function blockfrostReader(baseUrl: string, projectId?: string): ChainRead
 }
 
 /** Koios (public tier without a token). `network`: preprod, preview or mainnet. */
-export function koiosReader(network: string, token?: string): ChainReader {
+export function koiosReader(network: string, token?: string, baseUrl?: string): ChainReader {
   const host = network === "mainnet" ? "api" : network;
-  const base = `https://${host}.koios.rest/api/v1`;
+  // A browser goes through a same-origin proxy (`baseUrl`): Koios answers the
+  // CORS preflight but sends no CORS header on the response itself.
+  const base = baseUrl ?? `https://${host}.koios.rest/api/v1`;
   // biome-ignore lint: JSON from the API
   const post = async (path: string, body: unknown): Promise<any> => {
     const r = await fetch(`${base}/${path}`, {

@@ -63,3 +63,34 @@ export function markInvalid(signedCbor: string): string {
   }
   return `${prefix}f4${signedCbor.slice(prefix.length + 2)}`;
 }
+
+/** The collateral inputs of a signed transaction, as "txHash#index". */
+export function collateralOf(signedCbor: string): string[] {
+  const tx = Serialization.Transaction.fromCbor(TxCBOR(signedCbor));
+  return (tx.body().collateral()?.values() ?? []).map((i) => `${i.transactionId()}#${i.index()}`);
+}
+
+type UtxoWallet = {
+  getChangeAddress(): Promise<string>;
+  getUtxos(): Promise<{ input: { txHash: string; outputIndex: number } }[]>;
+  signTx(tx: string, partialSign?: boolean, returnFullTx?: boolean): Promise<string>;
+  getNetworkId?(): Promise<number>;
+};
+
+/**
+ * A wallet that never offers the given inputs ("txHash#index"). After an
+ * invalid transaction its collateral is gone, but an indexer may still list
+ * it for a while; pass the collateral you have spent to keep later builds off it.
+ */
+export function excluding<W extends UtxoWallet>(wallet: W, spent: Set<string>): W {
+  return new Proxy(wallet, {
+    get(target, prop, receiver) {
+      if (prop === "getUtxos") {
+        return async () =>
+          (await target.getUtxos()).filter((u) => !spent.has(`${u.input.txHash}#${u.input.outputIndex}`));
+      }
+      const v = Reflect.get(target, prop, receiver);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}

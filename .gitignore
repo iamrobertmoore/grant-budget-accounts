@@ -37,3 +37,4 @@ blueprint/plutus.json
 
 # Local devnet runs of the lifecycle
 deployments/devnet.json
+deployments/devnet-*.json

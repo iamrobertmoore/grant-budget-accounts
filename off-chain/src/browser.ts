@@ -6,4 +6,4 @@ export * from "./history.js";
 export * from "./protocol.js";
 export * from "./refusal.js";
 export { chainTime } from "./settings.js";
-export { BlockfrostProvider, BrowserWallet, KoiosProvider, type BuiltTx, type UTxO } from "@meshsdk/core";
+export { BlockfrostProvider, BrowserWallet, KoiosProvider, MeshWallet, type BuiltTx, type UTxO } from "@meshsdk/core";
