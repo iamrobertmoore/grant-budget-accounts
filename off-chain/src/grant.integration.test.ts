@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { decodeTeamSettings, Grant, keyHashOf } from "./grant.js";
 import { blockfrostReader, grantHistory } from "./history.js";
 import { launchProtocol } from "./protocol.js";
-import { markInvalid, refusalEvaluator } from "./refusal.js";
+import { markInvalid, refusalEvaluator, refusalText } from "./refusal.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 
 // The grant lifecycle on a local Yaci devnet, end to end. Each rejection here
@@ -119,7 +119,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     // Opening paid 2 ADA + 1% of 90 ADA to the operator.
     expect(await lovelaceAt(operator.address)).toBe(operatorStart + 2_900_000n);
     // A top-up that skips the fee is refused by the deposit gate.
-    await expect(grant.fund(funder.wallet, 10n * ADA, { fee: 0n })).rejects.toThrow();
+    expect(await refusalText(grant.fund(funder.wallet, 10n * ADA, { fee: 0n }))).toContain(grant.scripts.hashes.gate);
     // Top it up by 10 ADA. 1% is 0.1 ADA, paid as the 1 ADA minimum output.
     await waitForTx(provider, await submit(await grant.fund(funder.wallet, 10n * ADA)));
     const funded = await grant.balance();
@@ -130,14 +130,14 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
       grant.pay({ member: lead.wallet, signers: [leadKey], payee: to, lovelace: ada * ADA });
 
     // 1. Over the per-payment cap: rejected.
-    await expect(pay(payee.address, 25n)).rejects.toThrow();
+    expect(await refusalText(pay(payee.address, 25n))).toContain(grant.scripts.hashes.perPayment);
     // 2. To an address not on the list: rejected.
-    await expect(pay(funder.address, 5n)).rejects.toThrow();
+    expect(await refusalText(pay(funder.address, 5n))).toContain(grant.scripts.hashes.payees);
     // 3. Inside the rules: paid.
     await waitForTx(provider, await submit(await pay(payee.address, 15n)));
     expect(await grant.balance()).toBe(funded - 15n * ADA);
     // 4. Would take the week past 30 ADA (15 + 16): rejected.
-    await expect(pay(payee.address, 16n)).rejects.toThrow();
+    expect(await refusalText(pay(payee.address, 16n))).toContain(grant.scripts.hashes.perPeriod);
     // ...while 15 more (exactly 30 this week) is allowed.
     await waitForTx(provider, await submit(await pay(payee.address, 15n)));
 
@@ -177,14 +177,14 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     expect(await lovelaceAt(payee.address)).toBe(payeeAfterPayments);
 
     // 6. Close needs notice: refused while the team can still pay...
-    await expect(grant.close(funder.wallet)).rejects.toThrow();
+    expect(await refusalText(grant.close(funder.wallet))).toContain(grant.scripts.hashes.admin);
     // ...so the funder gives notice (an empty team, applied after the delay).
     const notice = await grant.giveNotice(funder.wallet);
     await waitForTx(provider, await submit(notice.built));
     await waitUntil(provider, notice.applyAfter);
     await waitForTx(provider, await submit(await grant.applyTeam(funder.wallet)));
     // A refund sent anywhere but the funder is refused...
-    await expect(grant.close(funder.wallet, { refundTo: lead.address })).rejects.toThrow();
+    expect(await refusalText(grant.close(funder.wallet, { refundTo: lead.address }))).toContain(grant.scripts.hashes.admin);
     // ...and the real close burns the NFT and returns the remainder.
     const before = await provider.fetchAddressUTxOs(funder.address);
     const sum = (us: typeof before) =>

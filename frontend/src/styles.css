@@ -453,3 +453,4 @@ ul.plain li::before { content: ""; position: absolute; left: 0; top: 0.68em; wid
 .attack { background: rgb(255 255 255 / 2.5%); }
 .attack > * { position: relative; z-index: 1; }
 @media (hover: none) { .sheet::after, .console::after, .attack::after { display: none; } }
+@media (max-width: 720px) { .grant-row > .chip { justify-self: start; } }

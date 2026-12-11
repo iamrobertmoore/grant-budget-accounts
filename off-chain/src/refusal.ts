@@ -101,3 +101,26 @@ export function excluding<W extends UtxoWallet>(
     },
   });
 }
+
+/**
+ * Everything an evaluation error says, its cause included, as one string: a
+ * refused transaction's error names the failing script's hash, so a test can
+ * check which script refused it. Resolves to "" if the attempt succeeded.
+ */
+export async function refusalText(attempt: Promise<unknown>): Promise<string> {
+  const e = await attempt.then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  if (e === undefined) return "";
+  const parts: string[] = [];
+  for (let x: unknown = e, depth = 0; x && depth < 4; x = (x as { cause?: unknown }).cause, depth++) {
+    parts.push(String(x));
+    try {
+      parts.push(JSON.stringify(x, (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v)));
+    } catch {
+      // A circular structure: the message is enough.
+    }
+  }
+  return parts.join("\n");
+}

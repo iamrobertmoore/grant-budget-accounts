@@ -8,6 +8,7 @@ import { Grant, keyHashOf } from "./grant.js";
 import { blockfrostReader, grantHistory } from "./history.js";
 import { launchProtocol } from "./protocol.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { refusalText } from "./refusal.js";
 
 // A committee as the funder, on a local Yaci devnet: a native 2-of-3
 // multisig owns the grant. Any two of its keys can open, release and close;
@@ -116,12 +117,12 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     const notice = await grant.giveNotice(a.wallet);
     await waitForTx(provider, await submit(notice.built, [a.wallet, b.wallet]));
     // The guard refuses a close while the team can still pay.
-    await expect(grant.close(b.wallet)).rejects.toThrow();
+    expect(await refusalText(grant.close(b.wallet))).toContain(grant.scripts.hashes.admin);
     await waitForTx(provider, await submit(await grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 5n * ADA })));
     await waitUntil(provider, notice.applyAfter);
     await waitForTx(provider, await submit(await grant.applyTeam(c.wallet), [c.wallet, a.wallet]));
     // ...and once it has run out, the team can sign nothing.
-    await expect(grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 1n * ADA })).rejects.toThrow();
+    expect(await refusalText(grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 1n * ADA }))).toContain(grant.scripts.walletHash);
 
     // b and c close it; everything goes back to the refund address.
     const balance = await grant.balance();

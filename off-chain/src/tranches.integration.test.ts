@@ -8,6 +8,7 @@ import { Grant, keyHashOf } from "./grant.js";
 import { blockfrostReader, grantHistory } from "./history.js";
 import { launchProtocol } from "./protocol.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { refusalText } from "./refusal.js";
 
 // Milestone tranches on a local Yaci devnet: part of the grant stays locked
 // until the funder releases it. The team cannot spend into the locked part,
@@ -92,17 +93,18 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     expect(await grant.tranches()).toEqual({ locked: 200n * ADA, pending: null });
     const pay = (ada: bigint) =>
       grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: ada * ADA });
-    const refused = /script evaluation failed/i;
+    // Each refusal must name the floor's own script hash.
+    const floor = grant.scripts.hashes.floor!;
 
     // 100 of the 300 ADA is released: 60 goes out, 40 is left to spend.
     await waitForTx(provider, await submit(await pay(60n)));
     expect(await grant.balance()).toBe(240n * ADA);
     // 50 more would dip 10 ADA into the locked tranche.
-    await expect(pay(50n)).rejects.toThrow(refused);
+    expect(await refusalText(pay(50n))).toContain(floor);
     // Up to the floor exactly is fine.
     await waitForTx(provider, await submit(await pay(40n)));
     expect(await grant.balance()).toBe(200n * ADA);
-    await expect(pay(1n)).rejects.toThrow(refused);
+    expect(await refusalText(pay(1n))).toContain(floor);
 
     // Milestone met: the funder announces that only 100 ADA stays locked.
     const proposal = await grant.proposeRelease(funder.wallet, 100n * ADA);
@@ -112,7 +114,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
       pending: { locked: 100n * ADA, applyAfter: proposal.applyAfter },
     });
     // Announced is not released: the floor still stands until it is applied.
-    await expect(pay(30n)).rejects.toThrow(refused);
+    expect(await refusalText(pay(30n))).toContain(floor);
     await expect(grant.applyRelease(funder.wallet)).rejects.toThrow();
     await waitUntil(provider, proposal.applyAfter);
     await waitForTx(provider, await submit(await grant.applyRelease(funder.wallet)));
@@ -120,7 +122,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
 
     // The released 100 ADA is now spendable, and no more.
     await waitForTx(provider, await submit(await pay(70n)));
-    await expect(pay(31n)).rejects.toThrow(refused);
+    expect(await refusalText(pay(31n))).toContain(floor);
     expect(await grant.balance()).toBe(130n * ADA);
 
     // The public record: rebuilt from the opening transaction, with the release in it.

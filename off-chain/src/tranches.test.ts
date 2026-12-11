@@ -45,7 +45,7 @@ describe("dataJsonToCbor", () => {
 describe("readTeamSettings", () => {
   const team = (members: string[]) => mConStr0([members, 1]);
   it("tells a notice to close from an ordinary team change", () => {
-    const hex = (next: unknown) => serializeData(mConStr0([team(["aa".repeat(28)]), next, next ? mConStr0([5]) : mConStr1([])]) as never);
+    const hex = (next: ReturnType<typeof mConStr0>) => serializeData(mConStr0([team(["aa".repeat(28)]), next, mConStr0([5])]) as never);
     expect(readTeamSettings(hex(mConStr0([team([])])))).toEqual({ current: { frozen: false }, next: { frozen: true } });
     expect(readTeamSettings(hex(mConStr0([team(["bb".repeat(28)])])))).toEqual({ current: { frozen: false }, next: { frozen: false } });
     expect(readTeamSettings(serializeData(mConStr0([team([]), mConStr1([]), mConStr1([])]) as never))).toEqual({ current: { frozen: true }, next: null });

@@ -327,6 +327,7 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
       perPeriod: hashOf(perPeriod),
       payees: hashOf(payees),
       gate: hashOf(gate),
+      admin: hashOf(admin),
       ...(floor ? { floor: hashOf(floor) } : {}),
     },
   };

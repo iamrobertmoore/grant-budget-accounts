@@ -108,6 +108,8 @@ if (record.mintTx) {
     network,
     funder,
     funderMultisig: committee,
+    // On preprod this committee already funds the earlier grant, so its stake credential is registered.
+    registerFunder: name === "devnet",
     team: { members: [teamKey], threshold: 1 },
     rules: { perPaymentCap: 20_000_000, periodMs: 604_800_000, periodCap: 30_000_000, payees: [contractor.address, team.address] },
     applyDelay: name === "devnet" ? 20_000 : 10 * 60_000,
