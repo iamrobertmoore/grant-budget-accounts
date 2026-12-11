@@ -4,7 +4,7 @@ import { explorer } from "../chain";
 import { type GrantState, loadGrant, published, publishedTeamKey } from "../data";
 import { append, clear, h } from "../dom";
 import { ada, day, duration, short } from "../format";
-import { stamp } from "../stamp";
+import { status, verdictPanel } from "../status";
 import { connected } from "../wallet";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -184,7 +184,7 @@ function entries(s: GrantState): Entry[] {
           : tried !== undefined && r?.script === "lovelace_spending_limit"
             ? { value: tried, cap: perCap, label: `${ada(tried)} against the ${ada(perCap)} payment cap` }
             : undefined;
-        return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: r ? `${r.script} said no` : undefined, mono: true, amount: tried, struck: true, ramp, tx: e.tx, time: e.time };
+        return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: r?.script, mono: true, amount: tried, struck: true, ramp, tx: e.tx, time: e.time };
       }
       case "team-proposed":
         return { ink: "funder", word: "Notice", rim: "team change", what: "Funder announced a team change", detail: "It can apply only after the delay", tx: e.tx, time: e.time };
@@ -214,7 +214,7 @@ function threatModel(s: GrantState) {
     h("div", { class: "two" },
       h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Can"),
         h("ul", { class: "plain" },
-          li("Pay inside the rules:", `under ${ada(BigInt(r.perPaymentCap))} a payment, ${ada(BigInt(r.periodCap))} a week, to the two listed payees. One payee is the key's own address, so up to ${ada(BigInt(r.periodCap))} a week can be taken this way. That is the rule working, and it shows as PAID.`),
+          li("Pay inside the rules:", `under ${ada(BigInt(r.perPaymentCap))} a payment, ${ada(BigInt(r.periodCap))} a week, to the two listed payees. One payee is the key's own address, so up to ${ada(BigInt(r.periodCap))} a week can be taken this way. That is the rule working, and it shows as Paid.`),
           li("Spend the key's own ADA,", "which pays fees and collateral. If someone drains it, the attack buttons stop until it is topped up; the grant is untouched."))),
       h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Cannot"),
         h("ul", { class: "plain" },
@@ -251,10 +251,10 @@ function ledger(s: GrantState) {
       h("p", { class: "muted small" }, `${plural(rows.length, "entry", "entries")}, read from the chain just now.${rows.some((r) => r.ink === "refused") ? " Each refused attempt was sent as an invalid transaction on purpose, so the refusal is on record: the sender forfeited collateral, the grant lost nothing." : ""}`)),
     h("div", { class: "sheet" },
       h("table", { class: "entries" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Stamp"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),
+        h("thead", {}, h("tr", {}, h("th", {}, "Status"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),
         h("tbody", {}, rows.map((r) =>
           h("tr", { class: r.ink === "refused" ? "refused" : "" },
-            h("td", { class: "stamp-cell" }, stamp({ ink: r.ink, word: r.word, rim: r.rim, date: day(r.time), seed: r.tx })),
+            h("td", { class: "status-cell" }, status({ tone: r.ink, word: r.word, note: r.rim, date: day(r.time) })),
             h("td", { class: "what" }, h("strong", {}, r.what), r.detail ? h("span", { class: `muted small${r.mono ? " mono" : ""}` }, r.detail) : null),
             h("td", { class: "num" },
               r.amount !== undefined
@@ -292,15 +292,26 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
   const refusedCount = s.events.filter((e) => e.kind === "refused").length;
   const lastRefusal = [...s.events].reverse().find((e) => e.kind === "refused");
   const lastNamed = lastRefusal ? s.refusals.find((r) => r.tx === lastRefusal.tx) : undefined;
+  const limits = s.grant.deployment.rules;
+  const RULE: Record<string, string> = {
+    lovelace_spending_limit: `Under ${ada(BigInt(limits.perPaymentCap))} a payment`,
+    lovelace_spending_period_limit: `${ada(BigInt(limits.periodCap))} a week`,
+    full_recipient_allow_list: "Listed payees only",
+    tranche_floor: "Locked milestone tranche",
+  };
   const hero = lastRefusal
-    ? h("figure", { class: "hero-stamp", style: "margin:0" },
-        stamp({ ink: "refused", word: "Refused", rim: lastNamed ? (SCRIPT_RIM[lastNamed.script] ?? lastNamed.script) : "the rules", date: day(lastRefusal.time), seed: lastRefusal.tx, land: true }),
-        h("figcaption", {},
-          h("p", {}, lastNamed ? `Latest attempt: ${lastNamed.attempt}.` : "Latest attempt refused.", " "),
-          h("p", {}, lastNamed ? h("span", { class: "mono" }, lastNamed.script) : "The rules", " said no. Nothing moved. "),
-          h("a", { href: explorer.tx(lastRefusal.tx), target: "_blank", rel: "noopener" }, "See the invalid transaction")))
+    ? verdictPanel({
+        attempt: lastNamed ? `Tried: ${lastNamed.attempt}` : "A transaction that broke the rules",
+        rule: lastNamed ? RULE[lastNamed.script] : undefined,
+        script: lastNamed?.script,
+        when: new Date(lastRefusal.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+        txHref: explorer.tx(lastRefusal.tx),
+        txLabel: short(lastRefusal.tx, 10, 6),
+        held: ada(s.balance),
+        count: refusedCount,
+        land: true,
+      })
     : null;
-  if (hero) hero.querySelector("svg")?.classList.add("hero");
   append(clear(root), [
     h("div", { class: "head-grid" },
     h("header", { class: "grant-head" },
@@ -324,6 +335,10 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
           (ev.currentTarget as HTMLButtonElement).textContent = "Link copied";
         } }, "Copy audit link"),
       ),
+      h("div", { class: "enforcers" },
+        h("span", {}, "Enforced on chain by"),
+        h("ul", {}, ["smart_wallet", "lovelace_spending_limit", "lovelace_spending_period_limit", "full_recipient_allow_list", ...(s.grant.deployment.tranches ? ["tranche_floor"] : []), "grant_guard"]
+          .map((n) => h("li", {}, h("code", {}, n))))),
     ),
     hero ?? h("span", {})),
     h("div", { class: "audit-grid" }, h("div", { class: "main-col" }, meters(s), ledger(s)), rules(s)),

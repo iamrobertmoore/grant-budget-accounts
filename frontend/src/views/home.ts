@@ -1,7 +1,7 @@
 import { published } from "../data";
 import { clear, h } from "../dom";
 import { short } from "../format";
-import { stamp } from "../stamp";
+import { chip } from "../status";
 
 export function homeView(root: HTMLElement): void {
   const input = h("input", { id: "tx", placeholder: "The hash of a grant's opening transaction", spellcheck: "false", autocomplete: "off" });
@@ -21,7 +21,7 @@ export function homeView(root: HTMLElement): void {
           h("a", { class: "sheet grant-row", href: `#/g/${g.mintTx}` },
             h("div", {}, h("div", { class: "t" }, g.title), h("div", { class: "muted small mono" }, short(g.mintTx, 12, 8))),
             g.refused?.length ? h("span", { class: "muted small" }, `${g.refused.length} refused on chain`) : h("span", {}),
-            stamp({ ink: "funder", word: g.open ? "Open" : "Closed", rim: g.open ? "by the funder" : "refunded", seed: g.mintTx }),
+            chip(g.open ? "allowed" : "funder", g.open ? "Open" : "Closed"),
           ))),
     ),
     h("section", { class: "section-gap" },

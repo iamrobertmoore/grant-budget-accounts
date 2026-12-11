@@ -4,7 +4,7 @@ import { confirmed, explorer, provider } from "../chain";
 import { type GrantState, grantFor, loadGrant } from "../data";
 import { append, clear, h } from "../dom";
 import { ada, duration, short, toLovelace } from "../format";
-import { stamp } from "../stamp";
+import { status } from "../status";
 import { connected } from "../wallet";
 
 // The funder's desk: top up, change the team or release a milestone tranche
@@ -20,7 +20,7 @@ async function send(out: HTMLElement, word: string, rim: string, build: () => Pr
     clear(out).append(h("span", { class: "muted small" }, "Submitted. Waiting for a block…"));
     await confirmed(tx);
     clear(out).append(
-      stamp({ ink: "funder", word, rim, date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), seed: tx, land: true }),
+      status({ tone: "funder", word, note: rim, land: true }),
       h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, `View the transaction (${short(tx, 8, 4)})`),
     );
     return tx;

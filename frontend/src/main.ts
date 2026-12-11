@@ -4,7 +4,6 @@ import "./styles.css";
 import { backend, NETWORK } from "./chain";
 import { clear, h } from "./dom";
 import { short } from "./format";
-import { installInk } from "./stamp";
 import { auditView } from "./views/audit";
 import { homeView } from "./views/home";
 import { manageView } from "./views/manage";
@@ -18,9 +17,10 @@ const mark = () => {
   svg.setAttribute("width", "28");
   svg.setAttribute("height", "28");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<rect x="2" y="2" width="24" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/>
-    <rect x="6.5" y="6.5" width="15" height="15" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/>
-    <path d="M9.5 14.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  // An account with its rule line: a rounded vault square, a ruled floor, a tick.
+  svg.innerHTML = `<rect x="1" y="1" width="26" height="26" rx="7" fill="currentColor"/>
+    <path d="M8.5 14.2l3.6 3.6 7.4-8.1" fill="none" stroke="var(--band)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7.5 21.5h13" stroke="var(--band)" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>`;
   return svg;
 };
 
@@ -85,7 +85,7 @@ document.body.append(
   h("div", { class: "band" },
     h("div", { class: "band-inner" },
       h("a", { class: "brand", href: "#/" }, mark(), "Grant Accounts"),
-      h("span", { class: "netbadge" }, NETWORK.toUpperCase()),
+      h("span", { class: "netbadge", title: `Network: ${NETWORK}` }, h("i", { "aria-hidden": "true" }), h("b", {}, NETWORK[0]!.toUpperCase() + NETWORK.slice(1))),
       nav,
       h("span", { class: "spacer" }),
       walletSlot)),
@@ -95,7 +95,6 @@ document.body.append(
     h("a", { href: "https://github.com/iamrobertmoore/grant-budget-accounts" }, "grant-budget-accounts"),
     ". Test network only."),
 );
-installInk();
 drawWallet();
 onWallet(() => {
   drawWallet();

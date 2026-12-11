@@ -13,7 +13,7 @@ import { confirmed, explorer, networkInput, provider } from "../chain";
 import { type GrantState, loadGrant, publishedTeamKey, rememberRefusal } from "../data";
 import { clear, h } from "../dom";
 import { ada, ADA, short, toLovelace } from "../format";
-import { stamp } from "../stamp";
+import { status, verdictPanel } from "../status";
 import { connected } from "../wallet";
 import { payeeName } from "./audit";
 
@@ -153,7 +153,7 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
       clear(payOut).append(h("span", { class: "muted" }, "Submitted. Waiting for a block…"));
       await confirmed(tx);
       clear(payOut).append(
-        stamp({ ink: "allowed", word: "Paid", rim: "3 rules passed", date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), seed: tx, land: true }),
+        status({ tone: "allowed", word: "Paid", note: "every rule passed", land: true }),
         h("div", { class: "result-text" }, h("span", {}, `${ada(lovelace)} paid.`), h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, "View the transaction")),
       );
       await refresh();
@@ -247,13 +247,22 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
         });
         clear(result).append(h("span", { class: "muted small" }, "Submitted. Waiting for the chain to refuse it…"));
         await settle(sign.address, tx);
-        clear(result).append(
-          stamp({ ink: "refused", word: "Refused", rim: { lovelace_spending_limit: "per-payment cap", full_recipient_allow_list: "payee list", lovelace_spending_period_limit: "weekly cap" }[a.script] ?? a.script, date: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), seed: tx, land: true }),
-          h("div", { class: "result-text" },
-            h("strong", {}, `Refused by ${a.script}.`),
-            h("span", {}, "The transaction is on chain, marked invalid. The grant still holds ", ada(s.balance), "."),
-            h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, `See it on the explorer (${short(tx, 8, 4)})`)),
-        );
+        const RULE: Record<string, string> = {
+          lovelace_spending_limit: `Under ${ada(perCap)} a payment`,
+          lovelace_spending_period_limit: `${ada(periodCap)} a week`,
+          full_recipient_allow_list: "Listed payees only",
+        };
+        clear(result).append(verdictPanel({
+          attempt: `Tried: ${a.attempt()}`,
+          rule: RULE[a.script],
+          script: a.script,
+          when: new Date().toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+          txHref: explorer.tx(tx),
+          txLabel: short(tx, 10, 6),
+          held: ada(s.balance),
+          compact: true,
+          land: true,
+        }));
         await refresh();
       } catch (e) {
         clear(result).append(h("div", { class: "notice error" }, explain(e)));
