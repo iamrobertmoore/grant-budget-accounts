@@ -13,7 +13,8 @@ import { NETWORK } from "./chain";
 
 // Everything the audit page shows, read from public chain data only.
 
-export type Refusal = { attempt: string; script: string; tx: string };
+/** A refused attempt: what it tried to pay, and for the weekly cap the week's total it would have reached (lovelace, as strings). */
+export type Refusal = { attempt: string; script: string; tx: string; lovelace?: string; reached?: string };
 
 /** A published deployment: a grant opened by the project's scripts. */
 type Showcase = {

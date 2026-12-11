@@ -53,10 +53,10 @@ export function stamp(opts: { ink: Ink; word: string; rim: string; date?: string
     <g filter="url(#ink)" fill="${color}" stroke="${color}">
       <rect x="4" y="4" width="192" height="92" rx="6" fill="none" stroke-width="4.5"/>
       <rect x="11" y="11" width="178" height="78" rx="2" fill="none" stroke-width="1.6"/>
-      <text x="100" y="29" stroke="none" text-anchor="middle" font-size="12.5" font-weight="700" letter-spacing="1.6" textLength="${Math.min(160, rim.length * 8.4)}" lengthAdjust="spacingAndGlyphs">${rim}</text>
-      <line x1="22" y1="35" x2="178" y2="35" stroke-width="1.2"/>
+      <text x="100" y="31" stroke="none" text-anchor="middle" font-size="15" font-weight="700" letter-spacing="1.2" textLength="${Math.min(160, rim.length * 9.4)}" lengthAdjust="spacingAndGlyphs">${rim}</text>
+      <line x1="22" y1="37" x2="178" y2="37" stroke-width="1.2"/>
       <text x="100" y="${opts.date ? 70 : 76}" stroke="none" text-anchor="middle" font-size="${size}" font-weight="700" letter-spacing="2.5">${word}</text>
-      ${opts.date ? `<text x="100" y="84" stroke="none" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="1.8">${esc(opts.date.toUpperCase())}</text>` : ""}
+      ${opts.date ? `<text x="100" y="84" stroke="none" text-anchor="middle" font-size="13" font-weight="700" letter-spacing="1.5">${esc(opts.date.toUpperCase())}</text>` : ""}
     </g>`;
   return svg;
 }

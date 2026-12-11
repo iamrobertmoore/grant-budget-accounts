@@ -50,6 +50,9 @@ function meters(s: GrantState) {
   const periodCap = BigInt(r.periodCap);
   const perCap = BigInt(r.perPaymentCap);
   const weekSpent = s.period.current ? s.period.spent : 0n;
+  const weekAttempts = s.refusals.filter((x) => x.reached).map((x) => BigInt(x.reached!));
+  const payAttempts = s.refusals.filter((x) => x.script === "lovelace_spending_limit" && x.lovelace).map((x) => BigInt(x.lovelace!));
+  const weekMax = weekAttempts.some((a) => a > periodCap) ? periodCap + periodCap / 4n : periodCap;
   const periodLabel = duration(r.periodMs) === "7 days" ? "This week" : `This period (${duration(r.periodMs)})`;
   return h(
     "section",
@@ -75,7 +78,7 @@ function meters(s: GrantState) {
         h("span", { class: "meter-label" }, periodLabel),
         h("span", { class: "meter-figure" }, ada(weekSpent), h("small", {}, `of ${ada(periodCap)} allowed`)),
       ),
-      scale(weekSpent, periodCap, { cap: periodCap }),
+      scale(weekSpent, weekMax, { cap: periodCap, attempts: weekAttempts }),
       h(
         "p",
         { class: "meter-note" },
@@ -93,8 +96,8 @@ function meters(s: GrantState) {
         h("span", { class: "meter-label" }, "One payment"),
         h("span", { class: "meter-figure" }, "under ", ada(perCap), h("small", {}, `largest so far ${ada(s.largestPaid)}`)),
       ),
-      scale(s.largestPaid, perCap + perCap / 2n, { cap: perCap }),
-      h("p", { class: "meter-note" }, "Any single payment of the cap or more is refused, whoever signs it."),
+      scale(s.largestPaid, perCap + perCap / 2n, { cap: perCap, attempts: payAttempts }),
+      h("p", { class: "meter-note" }, "Any single payment of the cap or more is refused, whoever signs it.", payAttempts.length || weekAttempts.length ? " Red marks are refused attempts." : ""),
     ),
   );
 }
@@ -130,10 +133,11 @@ function rules(s: GrantState) {
   );
 }
 
-type Entry = { ink: "allowed" | "refused" | "funder"; word: string; rim: string; what: Node | string; detail?: string; amount?: bigint; cap?: bigint; tx: string; time: number };
+type Entry = { ink: "allowed" | "refused" | "funder"; word: string; rim: string; what: Node | string; detail?: string; mono?: boolean; amount?: bigint; struck?: boolean; ramp?: { value: bigint; cap: bigint; label: string }; tx: string; time: number };
 
 function entries(s: GrantState): Entry[] {
   const perCap = BigInt(s.grant.deployment.rules.perPaymentCap);
+  const periodCap = BigInt(s.grant.deployment.rules.periodCap);
   const refusal = new Map(s.refusals.map((r) => [r.tx, r]));
   return s.events.map((e: GrantEvent): Entry => {
     switch (e.kind) {
@@ -143,11 +147,17 @@ function entries(s: GrantState): Entry[] {
         return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
       case "paid": {
         const who = payeeName(s, e.to);
-        return { ink: "allowed", word: "Paid", rim: "3 rules passed", what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, cap: perCap, tx: e.tx, time: e.time };
+        return { ink: "allowed", word: "Paid", rim: "3 rules passed", what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, ramp: { value: e.lovelace, cap: perCap, label: `${ada(e.lovelace)} against the ${ada(perCap)} payment cap` }, tx: e.tx, time: e.time };
       }
       case "refused": {
         const r = refusal.get(e.tx);
-        return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: "Landed invalid: the attacker lost collateral, the grant lost nothing", tx: e.tx, time: e.time };
+        const tried = r?.lovelace ? BigInt(r.lovelace) : undefined;
+        const ramp = r?.reached
+          ? { value: BigInt(r.reached), cap: periodCap, label: `The week would have reached ${ada(BigInt(r.reached))} of ${ada(periodCap)}` }
+          : tried !== undefined && r?.script === "lovelace_spending_limit"
+            ? { value: tried, cap: perCap, label: `${ada(tried)} against the ${ada(perCap)} payment cap` }
+            : undefined;
+        return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: r ? `${r.script} said no` : undefined, mono: true, amount: tried, struck: true, ramp, tx: e.tx, time: e.time };
       }
       case "team-proposed":
         return { ink: "funder", word: "Notice", rim: "team change", what: "Funder announced a team change", detail: "It can apply only after the delay", tx: e.tx, time: e.time };
@@ -186,6 +196,16 @@ function threatModel(s: GrantState) {
   );
 }
 
+/** One amount on a fixed ramp: the cap sits two thirds along, so an attempt past it shows. */
+function ramp(r: { value: bigint; cap: bigint; label: string }) {
+  const max = r.cap + r.cap / 2n;
+  const pct = (v: bigint) => Math.min(100, Number((v * 10000n) / max) / 100);
+  const over = r.value >= r.cap;
+  return h("div", { class: "ramp", title: r.label, role: "img", "aria-label": r.label },
+    h("i", { class: over ? "over" : "", style: `width:${pct(r.value)}%` }),
+    h("b", { style: `left:${pct(r.cap)}%` }));
+}
+
 function ledger(s: GrantState) {
   const rows = entries(s).reverse();
   return h(
@@ -193,17 +213,20 @@ function ledger(s: GrantState) {
     { class: "ledger", "aria-label": "Ledger" },
     h("div", { class: "ledger-head" },
       h("h2", {}, "Every movement, newest first"),
-      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. Each links to its transaction.`)),
+      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. A refused attempt lands on chain marked invalid: the sender loses collateral, the grant loses nothing.`)),
     h("div", { class: "sheet" },
       h("table", { class: "entries" },
         h("thead", {}, h("tr", {}, h("th", {}, "Stamp"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),
         h("tbody", {}, rows.map((r) =>
           h("tr", { class: r.ink === "refused" ? "refused" : "" },
             h("td", { class: "stamp-cell" }, stamp({ ink: r.ink, word: r.word, rim: r.rim, date: day(r.time), seed: r.tx })),
-            h("td", { class: "what" }, h("strong", {}, r.what), r.detail ? h("span", { class: "muted small" }, r.detail) : null),
+            h("td", { class: "what" }, h("strong", {}, r.what), r.detail ? h("span", { class: `muted small${r.mono ? " mono" : ""}` }, r.detail) : null),
             h("td", { class: "num" },
-              r.amount !== undefined ? h("span", { style: "font-weight:600" }, ada(r.amount)) : h("span", { class: "muted" }, "nothing moved"),
-              r.cap ? h("div", { class: "ramp", title: `Against the ${ada(r.cap)} cap` }, h("i", { style: `width:${Math.min(100, Number((r.amount! * 100n) / r.cap))}%` }), h("b", { style: "left:100%" })) : null),
+              r.amount !== undefined
+                ? h("span", { class: r.struck ? "struck" : "", style: "font-weight:600" }, ada(r.amount))
+                : h("span", { class: "muted" }, "nothing moved"),
+              r.struck && r.amount !== undefined ? h("span", { class: "visually-hidden" }, " (refused, nothing moved)") : null,
+              r.ramp ? ramp(r.ramp) : null),
             h("td", { class: "num" }, h("a", { class: "mono", href: explorer.tx(r.tx), target: "_blank", rel: "noopener" }, short(r.tx, 8, 4))),
           ),
         )),
@@ -213,7 +236,7 @@ function ledger(s: GrantState) {
 }
 
 export async function auditView(root: HTMLElement, mintTx: string): Promise<void> {
-  clear(root).append(h("p", { class: "skeleton", role: "status" }, "Reading the grant from the chain…"));
+  clear(root).append(h("p", { class: "skeleton", role: "status" }, "Reading the grant from the chain: its opening transaction, its account and every movement since. This takes a few seconds…"));
   let s: GrantState;
   try {
     s = await loadGrant(mintTx);
@@ -222,7 +245,8 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
       h("div", { class: "notice error", role: "alert" },
         h("strong", {}, "This grant could not be read. "),
         `${String((e as Error).message ?? e).replace(/\.?$/, ".")}`,
-        " Check the transaction hash, or try again in a minute if the chain service is busy."),
+        " Check the transaction hash, or try again in a minute if the chain service is busy. ",
+        h("a", { href: "#/" }, "Audit another grant")),
     );
     return;
   }
@@ -237,8 +261,8 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
     ? h("figure", { class: "hero-stamp", style: "margin:0" },
         stamp({ ink: "refused", word: "Refused", rim: lastNamed ? (SCRIPT_RIM[lastNamed.script] ?? lastNamed.script) : "the rules", date: day(lastRefusal.time), seed: lastRefusal.tx, land: true }),
         h("figcaption", {},
-          h("p", {}, lastNamed ? `Latest attempt: ${lastNamed.attempt}.` : "Latest attempt refused."),
-          h("p", {}, lastNamed ? `${lastNamed.script} said no. ` : "", "The grant lost nothing."),
+          h("p", {}, lastNamed ? `Latest attempt: ${lastNamed.attempt}.` : "Latest attempt refused.", " "),
+          h("p", {}, lastNamed ? h("span", { class: "mono" }, lastNamed.script) : "The rules", " said no. Nothing moved. "),
           h("a", { href: explorer.tx(lastRefusal.tx), target: "_blank", rel: "noopener" }, "See the invalid transaction")))
     : null;
   if (hero) hero.querySelector("svg")?.classList.add("hero");
@@ -246,13 +270,14 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
     h("div", { class: "head-grid" },
     h("header", { class: "grant-head" },
       h("h1", {}, showcase ? "A grant anyone can try to take" : "Grant account"),
+      h("p", { class: "lead" }, "The money only moves inside the rules below."),
       h("div", { class: "meta" },
         h("span", {}, "Opened in ", h("a", { class: "mono", href: explorer.tx(mintTx), target: "_blank", rel: "noopener" }, short(mintTx, 10, 6))),
         h("span", {}, "Funder ", h("span", { class: "addr" }, short(s.grant.deployment.funderKeyHash, 8, 6))),
         h("span", {}, refusedCount ? `${refusedCount} attempts refused on chain` : "No refused attempts yet"),
       ),
       showcase
-        ? h("p", { class: "muted", style: "max-width:68ch" }, "Its team key is published, so anyone can sign as the team. The money still only moves inside the rules below. Try it: each attempt is a real preprod transaction.")
+        ? h("p", { class: "muted", style: "max-width:68ch" }, "Its team key is published, so anyone can sign as the team. Try it: each attempt is a real preprod transaction.")
         : null,
       h("div", { class: "grant-actions" },
         s.open && (showcase || isTeam) ? h("a", { class: showcase ? "btn" : "btn secondary", href: `#/g/${mintTx}/pay` }, showcase ? "Try to take it" : "Pay from the grant") : null,

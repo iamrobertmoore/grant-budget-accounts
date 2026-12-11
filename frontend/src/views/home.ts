@@ -21,7 +21,7 @@ export function homeView(root: HTMLElement): void {
           h("a", { class: "sheet grant-row", href: `#/g/${g.mintTx}` },
             h("div", {}, h("div", { class: "t" }, g.title), h("div", { class: "muted small mono" }, short(g.mintTx, 12, 8))),
             g.refused?.length ? h("span", { class: "muted small" }, `${g.refused.length} refused on chain`) : h("span", {}),
-            stamp({ ink: g.open ? "allowed" : "funder", word: g.open ? "Open" : "Closed", rim: g.open ? "try to take it" : "refunded", seed: g.mintTx }),
+            stamp({ ink: "funder", word: g.open ? "Open" : "Closed", rim: g.open ? "by the funder" : "refunded", seed: g.mintTx }),
           ))),
     ),
     h("section", { class: "section-gap" },

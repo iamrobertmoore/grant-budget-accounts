@@ -143,7 +143,7 @@ if (record.mintTx) {
 }
 
 // The three attempts the attack panel makes, on chain for good.
-const refused: { attempt: string; script: string; tx: string }[] = record.refused ?? [];
+const refused: { attempt: string; script: string; tx: string; lovelace: string; reached?: string }[] = record.refused ?? [];
 const spentCollateral = new Set<string>();
 for (const [attempt, script, lovelace, to] of [
   ["25 ADA in one payment (cap 20 ADA)", "lovelace_spending_limit", 25n * ADA, contractorAddress],
@@ -162,7 +162,15 @@ for (const [attempt, script, lovelace, to] of [
   for (const c of spent) spentCollateral.add(c);
   const tx = await provider.submitTx(markInvalid(built.signedTx!));
   console.log(`Refused on chain, ${attempt}: ${tx}`);
-  refused.push({ attempt, script, tx });
+  // What the attempt would have paid, and for the weekly cap the week's total
+  // it would have reached (30 ADA already spent): the audit page draws both.
+  refused.push({
+    attempt,
+    script,
+    tx,
+    lovelace: lovelace.toString(),
+    ...(script === "lovelace_spending_period_limit" ? { reached: (30n * ADA + lovelace).toString() } : {}),
+  });
   save({ refused });
   // Only the collateral moves: wait until the key's UTxOs no longer list it
   // and the collateral return is there, before the next attempt picks inputs.

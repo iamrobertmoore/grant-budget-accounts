@@ -238,7 +238,13 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
         await built.sign();
         for (const c of collateralOf(built.signedTx!)) spentCollateral.add(c);
         const tx = await provider.submitTx(markInvalid(built.signedTx!));
-        rememberRefusal(mintTx, { attempt: a.attempt(), script: a.script, tx });
+        rememberRefusal(mintTx, {
+          attempt: a.attempt(),
+          script: a.script,
+          tx,
+          lovelace: lovelace.toString(),
+          ...(a.script === "lovelace_spending_period_limit" ? { reached: (periodCap - weekLeft() + lovelace).toString() } : {}),
+        });
         clear(result).append(h("span", { class: "muted small" }, "Submitted. Waiting for the chain to refuse it…"));
         await settle(sign.address, tx);
         clear(result).append(
