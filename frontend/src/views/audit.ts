@@ -7,6 +7,8 @@ import { ada, day, duration, short } from "../format";
 import { stamp } from "../stamp";
 import { connected } from "../wallet";
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 // The public audit page: no wallet, every figure read from the chain.
 
 const SCRIPT_RIM: Record<string, string> = {
@@ -74,7 +76,7 @@ function meters(s: GrantState) {
         h("span", { class: "meter-figure" }, ada(s.balance), h("small", {}, `of ${ada(s.funded)} funded`)),
       ),
       scale(s.balance, s.funded > 0n ? s.funded : 1n, { ink: "funder", ...(s.open && s.tranches?.locked ? { locked: s.tranches.locked } : {}) }),
-      h("p", { class: "meter-note" }, `${ada(s.paid)} paid out in ${s.events.filter((e) => e.kind === "paid").length} payments.`),
+      h("p", { class: "meter-note" }, `${ada(s.paid)} paid out in ${plural(s.events.filter((e) => e.kind === "paid").length, "payment")}.`),
       s.open && s.tranches?.locked
         ? h("p", { class: "meter-note" },
             h("strong", {}, `${ada(s.tranches.locked)} locked`), ` until the funder releases the next milestone. ${ada(s.balance > s.tranches.locked ? s.balance - s.tranches.locked : 0n)} can be spent now.`,
@@ -164,9 +166,10 @@ function entries(s: GrantState): Entry[] {
   const periodCap = BigInt(s.grant.deployment.rules.periodCap);
   const refusal = new Map(s.refusals.map((r) => [r.tx, r]));
   return s.events.map((e: GrantEvent): Entry => {
+    const byFunder = s.grant.deployment.funderMultisig ? "by the committee" : "by the funder";
     switch (e.kind) {
       case "opened":
-        return { ink: "funder", word: "Opened", rim: "by the funder", what: "Grant opened and funded", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Opened", rim: byFunder, what: "Grant opened and funded", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
       case "topped-up":
         return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
       case "paid": {
@@ -192,7 +195,7 @@ function entries(s: GrantState): Entry[] {
       case "released":
         return { ink: "funder", word: "Released", rim: "milestone", what: "Tranche released", detail: e.locked > 0n ? `${ada(e.locked)} still locked` : "Nothing left locked", amount: e.released, tx: e.tx, time: e.time };
       case "closed":
-        return { ink: "funder", word: "Closed", rim: "by the funder", what: "Closed, remainder refunded", detail: short(e.to, 14, 8), amount: e.refunded, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Closed", rim: byFunder, what: "Closed, remainder refunded", detail: short(e.to, 14, 8), amount: e.refunded, tx: e.tx, time: e.time };
     }
   });
 }
@@ -241,7 +244,7 @@ function ledger(s: GrantState) {
     { class: "ledger", "aria-label": "Ledger" },
     h("div", { class: "ledger-head" },
       h("h2", {}, "Every movement, newest first"),
-      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. Each refused attempt was sent as an invalid transaction on purpose, so the refusal is on record: the sender forfeited collateral, the grant lost nothing.`)),
+      h("p", { class: "muted small" }, `${plural(rows.length, "entry", "entries")}, read from the chain just now.${rows.some((r) => r.ink === "refused") ? " Each refused attempt was sent as an invalid transaction on purpose, so the refusal is on record: the sender forfeited collateral, the grant lost nothing." : ""}`)),
     h("div", { class: "sheet" },
       h("table", { class: "entries" },
         h("thead", {}, h("tr", {}, h("th", {}, "Stamp"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),
@@ -301,8 +304,10 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
       h("p", { class: "lead" }, "The money only moves inside the rules below."),
       h("div", { class: "meta" },
         h("span", {}, "Opened in ", h("a", { class: "mono", href: explorer.tx(mintTx), target: "_blank", rel: "noopener" }, short(mintTx, 10, 6))),
-        h("span", {}, "Funder ", h("span", { class: "addr" }, short(s.grant.deployment.funderKeyHash, 8, 6))),
-        h("span", {}, refusedCount ? `${refusedCount} attempts refused on chain` : "No refused attempts yet"),
+        s.grant.deployment.funderMultisig
+          ? h("span", {}, `Funder: a ${s.grant.deployment.funderMultisig.required}-of-${s.grant.deployment.funderMultisig.keys.length} committee`)
+          : h("span", {}, "Funder ", h("span", { class: "addr" }, short(s.grant.deployment.funderKeyHash, 8, 6))),
+        h("span", {}, refusedCount ? `${plural(refusedCount, "attempt")} refused on chain` : "No refused attempts yet"),
       ),
       showcase
         ? h("p", { class: "muted", style: "max-width:68ch" }, "Its team key is published, so anyone can sign as the team. Try it: each attempt is a real preprod transaction.")

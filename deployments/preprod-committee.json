@@ -1,0 +1,23 @@
+{
+  "network": "preprod",
+  "teamAddress": "addr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k",
+  "teamKeyHash": "f26a1b184c4fc1b110da463fab262f821774552434c61fd5e6e92c4e",
+  "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
+  "committee": {
+    "keys": [
+      "6faacd71598bc83c7b861287b217ad2bd6ca472713d001ad7ae87e11",
+      "085ba7cf06459612ff476fc36b3d3edbc2d13978653c426988b9c271",
+      "8510a8668875f0a51fd3897ac2549f53a7c32133540152468725c90d"
+    ],
+    "required": 2
+  },
+  "mintTx": "42b9035548503ab56e277d4a0e375ddbafb2ce1565e6309f890158675282ea62",
+  "openTxs": [
+    "11fdb2874370b8f3709e5f16a990a0a4ede3cb94e670c40a8790e3d2684fb8e0",
+    "6c11a1acba155a7655202f0c8aea6312cdc8a180f405fc22c8ba1cc55a7bdd86",
+    "b49fe4eca8c932ff344fcf78b24a1d1a59ece6c2b487fb6927c713c84f852676",
+    "42b9035548503ab56e277d4a0e375ddbafb2ce1565e6309f890158675282ea62"
+  ],
+  "payment": "ae73a732c80835b0d6c5b74cec09aad421ad88a3a21e95ae8b73e8c0ba475e7c",
+  "closed": "d7f6a2423391f0f925ad8064e6a013ebf146cc76e36bf872396a66df8e080c0b"
+}

@@ -14,6 +14,8 @@ A grant committee hands a team 500 ADA. Today that money goes to a plain wallet 
 |---|---|
 | Open the [live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) | Budget left, this week against the cap, every movement stamped PAID or REFUSED, each linked to its transaction. No wallet needed. |
 | Press [Try to take it](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7/pay), then any of the three buttons | The grant's team key is published, so the page signs as the team. Each button builds a real preprod transaction breaking one rule. The scripts fail it, and the page submits it anyway, marked invalid, so the refusal is on the record: the sender forfeits about 2 test ADA of collateral, the page stamps which script said no, and the grant keeps every lovelace. |
+| Open the [milestone grant](https://grant-accounts.vercel.app/#/g/344018185ba7ad5dc32eb5b941f5e9e4398ea95f5208e4aa22008fef3f4aa8c3) | 150 ADA with 100 ADA locked until the funder released 60 of it. In between, a 28 ADA payment that reached 3 ADA into the locked part was refused on chain by `tranche_floor`. |
+| Open the [committee grant](https://grant-accounts.vercel.app/#/g/42b9035548503ab56e277d4a0e375ddbafb2ce1565e6309f890158675282ea62) | Owned by a 2-of-3 multisig: two of its keys approved the opening, two others approved the close, and the refund went back in full. |
 | [Open your own grant](https://grant-accounts.vercel.app/#/open) with a CIP-30 wallet on preprod | Three transactions, then an audit page that needs only the last one's hash. |
 
 ## The business
@@ -63,6 +65,10 @@ The live grant ([deployments/preprod-showcase.json](deployments/preprod-showcase
 Every grant gets its own instances of these scripts, parameterised by its seeds and rules; the protocol Settings is shared.
 
 A second grant ran its whole life on preprod: fee taken, payments, refusals, a delayed team change, close and refund. Every step is in [deployments/preprod.json](deployments/preprod.json).
+
+A third grant is paid by milestones ([deployments/preprod-milestones.json](deployments/preprod-milestones.json)): 150 ADA with 100 ADA locked. The team paid the 25 ADA released, tried 28 ADA and `tranche_floor` refused it on chain ([`52c3a0ee…`](https://preprod.cexplorer.io/tx/52c3a0eebe675de9e66ffd3e37e3bc855155b86d61e95089c7c6c1ab0a7758c8)), the funder announced a release down to 40 ADA locked ([`196ca3ca…`](https://preprod.cexplorer.io/tx/196ca3ca3ef7bcb8775c79ad57b21119ce22fcfa295f6341eae2a5753c792da9)), applied it 30 minutes later ([`2c5e3e2a…`](https://preprod.cexplorer.io/tx/2c5e3e2aca9cb3c8ab00425d6fde7379887ba8c3cebc2fd4e3a1eb9a6793f24d)), and the team paid 25 ADA more. Its `tranche_floor` script hash is `e82525a3f34471400a79c7959110ef39d56b89b4fd4250d9788d7575`; its release Settings policy is `e91965c357e5a9258936bd9e6ebe0c06cf6006f748e63a27af640fea`.
+
+A fourth grant is owned by a committee ([deployments/preprod-committee.json](deployments/preprod-committee.json)): a native 2-of-3 multisig is its funder. Keys 1 and 2 approved the opening ([`42b90355…`](https://preprod.cexplorer.io/tx/42b9035548503ab56e277d4a0e375ddbafb2ce1565e6309f890158675282ea62)), the team paid 10 ADA, and keys 1 and 3 closed it and took back the 30 ADA left ([`d7f6a242…`](https://preprod.cexplorer.io/tx/d7f6a2423391f0f925ad8064e6a013ebf146cc76e36bf872396a66df8e080c0b)).
 
 ## Run it
 

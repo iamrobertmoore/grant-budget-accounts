@@ -129,20 +129,21 @@ export function koiosReader(network: string, token?: string, baseUrl?: string): 
     payment_addr: { bech32: string };
     value: string;
     asset_list?: { policy_id: string; asset_name: string | null }[] | null;
-    inline_datum?: { bytes: string } | null;
+    inline_datum?: { bytes: string | null; value?: unknown } | null;
   };
   const side = (s: KSide): TxSide => ({
     address: s.payment_addr.bech32,
     lovelace: BigInt(s.value),
     units: (s.asset_list ?? []).map((a) => a.policy_id + (a.asset_name ?? "")),
-    datum: s.inline_datum?.bytes ?? undefined,
+    // Koios sends some inline datums as JSON only (bytes null): encode them back.
+    datum: s.inline_datum?.bytes ?? (s.inline_datum?.value ? dataJsonToCbor(s.inline_datum.value) : undefined),
   });
   const cache = new Map<string, Promise<Record<string, unknown>>>();
   const info = (hash: string) => {
     if (!cache.has(hash)) {
       cache.set(
         hash,
-        post("tx_info", { _tx_hashes: [hash], _inputs: true, _metadata: true, _assets: true, _withdrawals: false, _certs: false, _scripts: false, _bytecode: false })
+        post("tx_info", { _tx_hashes: [hash], _inputs: true, _metadata: true, _assets: true, _withdrawals: false, _certs: false, _scripts: true, _bytecode: false })
           .then((rows: Record<string, unknown>[]) => {
             if (!rows[0]) throw new Error(`tx ${hash} not found`);
             return rows[0];
@@ -289,6 +290,48 @@ export async function grantHistory(
     }
   }
   return events;
+}
+
+/**
+ * Plutus data in the detailed JSON schema (`{constructor, fields}`, `{int}`,
+ * `{bytes}`, `{list}`, `{map}`) as CBOR hex, in the usual Plutus encoding:
+ * non-empty lists indefinite-length, empty ones definite.
+ */
+export function dataJsonToCbor(d: unknown): string {
+  const head = (major: number, n: bigint): string => {
+    const m = major << 5;
+    const hex = (v: bigint, bytes: number) => v.toString(16).padStart(bytes * 2, "0");
+    if (n < 24n) return hex(BigInt(m) + n, 1);
+    if (n < 0x100n) return hex(BigInt(m + 24), 1) + hex(n, 1);
+    if (n < 0x10000n) return hex(BigInt(m + 25), 1) + hex(n, 2);
+    if (n < 0x100000000n) return hex(BigInt(m + 26), 1) + hex(n, 4);
+    return hex(BigInt(m + 27), 1) + hex(n, 8);
+  };
+  const list = (items: unknown[]) => (items.length === 0 ? "80" : "9f" + items.map(dataJsonToCbor).join("") + "ff");
+  const o = d as Record<string, unknown>;
+  if (Object.hasOwn(o, "constructor")) {
+    const key: string = "constructor"; // not Object.prototype.constructor
+    const c = BigInt(o[key] as number);
+    const fields = list(o.fields as unknown[]);
+    if (c < 7n) return "d8" + (121n + c).toString(16) + fields;
+    if (c < 128n) return head(6, 1280n + c - 7n) + fields;
+    return "d866" + "82" + head(0, c) + fields;
+  }
+  if (Object.hasOwn(o, "int")) {
+    const n = BigInt(o.int as number | string);
+    return n >= 0n ? head(0, n) : head(1, -n - 1n);
+  }
+  if (Object.hasOwn(o, "bytes")) {
+    const b = o.bytes as string;
+    if (b.length <= 128) return head(2, BigInt(b.length / 2)) + b;
+    return "5f" + (b.match(/.{1,128}/g) ?? []).map((c) => head(2, BigInt(c.length / 2)) + c).join("") + "ff";
+  }
+  if (Object.hasOwn(o, "list")) return list(o.list as unknown[]);
+  if (Object.hasOwn(o, "map")) {
+    const entries = o.map as { k: unknown; v: unknown }[];
+    return head(5, BigInt(entries.length)) + entries.map((e) => dataJsonToCbor(e.k) + dataJsonToCbor(e.v)).join("");
+  }
+  throw new Error("Not Plutus data JSON");
 }
 
 /** Does a SettingsDatum (CBOR hex) hold a pending change? Its last field is Some/None. */

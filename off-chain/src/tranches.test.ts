@@ -1,7 +1,7 @@
 import { mConStr0, mConStr1, serializeData } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
-import { readTranches } from "./history.js";
+import { dataJsonToCbor, readTranches } from "./history.js";
 
 const enc = (d: unknown) => serializeData(d as never, "Mesh");
 
@@ -20,5 +20,24 @@ describe("readTranches", () => {
   });
   it("says null for a datum that is not a release Settings", () => {
     expect(readTranches(enc(mConStr0([mConStr0([[], 1]), mConStr1([]), mConStr1([])])))).toBeNull();
+  });
+});
+
+describe("dataJsonToCbor", () => {
+  it("encodes Koios's JSON datums the way the chain does", () => {
+    // A release Settings datum as Koios returns it, with the CBOR the chain holds.
+    const proposed = {
+      constructor: 0,
+      fields: [
+        { constructor: 0, fields: [{ int: 100000000 }] },
+        { constructor: 0, fields: [{ constructor: 0, fields: [{ int: 40000000 }] }] },
+        { constructor: 0, fields: [{ int: 1796998937000 }] },
+      ],
+    };
+    const hex = dataJsonToCbor(proposed);
+    expect(readTranches(hex)).toEqual({ locked: 100000000n, next: 40000000n });
+    expect(dataJsonToCbor({ constructor: 1, fields: [] })).toBe("d87a80");
+    expect(dataJsonToCbor({ bytes: "abcd" })).toBe("42abcd");
+    expect(dataJsonToCbor({ int: -1 })).toBe("20");
   });
 });
