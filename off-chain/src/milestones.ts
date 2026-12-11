@@ -114,7 +114,12 @@ if (record.mintTx) {
     protocol,
     lovelace: 150n * ADA,
     locked: 100n * ADA,
-    submit: (built) => run(`Open (${++n}/4)`, built, funderAddress),
+    submit: async (built) => {
+      const tx = await run(`Open (${++n}/4)`, built, funderAddress);
+      // Let every replica behind the provider's CDN catch up before the next build reads it.
+      if (name !== "devnet") await new Promise((r) => setTimeout(r, 20_000));
+      return tx;
+    },
   });
   grant = opened.grant;
   save({ mintTx: opened.mintTx, openTxs: opened.txs });

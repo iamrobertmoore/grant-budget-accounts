@@ -38,11 +38,15 @@ for (const [path, mod] of Object.entries(files)) {
     published.unshift({ ...d, title: "Try to take this grant", open: true });
   }
 }
-// The milestone grant goes after the showcase, which stays first.
-for (const [path, mod] of Object.entries(files)) {
-  const d = mod.default as Showcase;
-  if (d.network === NETWORK && path.endsWith("-milestones.json") && d.mintTx) {
-    published.push({ ...d, title: "A grant paid by milestones", open: true });
+// The other published grants go after the showcase, which stays first.
+const LATER: [string, string][] = [
+  ["-milestones.json", "A grant paid by milestones"],
+  ["-committee.json", "A grant owned by a 2-of-3 committee"],
+];
+for (const [suffix, title] of LATER) {
+  for (const [path, mod] of Object.entries(files)) {
+    const d = mod.default as Showcase;
+    if (d.network === NETWORK && path.endsWith(suffix) && d.mintTx) published.push({ ...d, title, open: true });
   }
 }
 

@@ -51,6 +51,12 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
   const head = h("header", { class: "grant-head" },
     h("h1", {}, "Manage the grant"),
     h("div", { class: "meta" }, h("a", { href: `#/g/${mintTx}` }, "Back to the ledger"), h("span", {}, `${ada(s.balance)} held`)));
+  const committee = s.grant.deployment.funderMultisig;
+  if (committee) {
+    clear(root).append(head, h("div", { class: "notice" },
+      `This grant's funder is a committee: ${committee.required} of ${committee.keys.length} keys sign each funder action. Build and co-sign those with the command-line library (off-chain/), where each key adds its signature; this page signs with one wallet only.`));
+    return;
+  }
   if (!me || me.keyHash !== s.grant.deployment.funderKeyHash) {
     clear(root).append(head, h("div", { class: "notice" }, me ? "The connected wallet is not this grant's funder. Only the funder can top up, change the team or close." : "Connect the funder's wallet to manage this grant."));
     return;

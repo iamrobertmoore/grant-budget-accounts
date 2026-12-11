@@ -3,8 +3,14 @@ import {
   type Asset,
   type BuiltTx,
   deserializeDatum,
+  certificate,
   guard,
   metadata,
+  type NativeScript,
+  type PartEntry,
+  resolveNativeScriptHash,
+  serializeRewardAddress,
+  withdrawal,
   type IEvaluator,
   type IFetcher,
   mConStr0,
@@ -103,7 +109,15 @@ export type GrantRules = {
 
 /** Everything needed to re-derive a grant's scripts. Persist it; it is public. */
 export type GrantDeployment = {
+  /** The opener's key: pays fees and holds the seed and reference scripts. Also the funder, unless `funderMultisig` is set. */
   funderKeyHash: string;
+  /**
+   * A funder that is a committee: a native `atLeast` multisig of these keys.
+   * Every funder action (open, team change, release, close) then needs
+   * `required` of them to sign. grant_guard and the Settings take it as a
+   * script credential, authorised by a zero withdrawal from it.
+   */
+  funderMultisig?: FunderMultisig;
   /** Where the remainder goes at close (the funder's own address). */
   refundAddress: string;
   /** Seed of the team Settings instance; also makes this grant's guard unique. */
@@ -129,6 +143,36 @@ export type GrantDeployment = {
     refTx?: string;
   };
 };
+
+export type FunderMultisig = { keys: string[]; required: number };
+
+/** The funder committee as a native script: `required` of `keys` must sign. */
+export function funderNative(m: FunderMultisig): NativeScript {
+  return { type: "atLeast", required: m.required, scripts: m.keys.map((keyHash) => ({ type: "sig", keyHash })) };
+}
+
+type FunderBasis = Pick<GrantDeployment, "funderKeyHash" | "funderMultisig">;
+
+/** Who the funder is on chain: a key, or the committee's native script. */
+export function funderCredential(d: FunderBasis) {
+  return d.funderMultisig
+    ? ({ kind: "script", hash: resolveNativeScriptHash(funderNative(d.funderMultisig)) } as const)
+    : key(d.funderKeyHash);
+}
+
+/**
+ * How a transaction shows the funder approves. A key funder signs (the
+ * library's parts add the signer themselves; `parts` adds it where we build
+ * by hand). A committee runs its native script as a zero withdrawal, which
+ * its keys sign; the library is told to leave that to us.
+ */
+function funderApproval(d: FunderBasis): { authorizer?: { manual: true }; parts: PartEntry[] } {
+  if (!d.funderMultisig) return { parts: [guard.pubKey({ keyHash: d.funderKeyHash })] };
+  return {
+    authorizer: { manual: true },
+    parts: [withdrawal.native({ script: funderNative(d.funderMultisig), amount: 0n })],
+  };
+}
 
 export type GrantInput = {
   provider: ChainProvider;
@@ -159,7 +203,7 @@ function guardCode(): string {
 }
 
 /** The parts of a deployment that fix the guard (known before the wallet). */
-type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "refundAddress" | "teamSeed" | "protocol">;
+type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "funderMultisig" | "refundAddress" | "teamSeed" | "protocol">;
 
 /** One instance of grant_guard: `admin` or the deposit `gate`. */
 export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 | 1): PlutusScript {
@@ -168,7 +212,7 @@ export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 
     guardCode(),
     [
       role === "admin" ? mConStr0([]) : mConStr1([]),
-      credentialToData(key(d.funderKeyHash)),
+      credentialToData(funderCredential(d)),
       addressToData(d.refundAddress),
       outputRefToData(d.teamSeed),
       ref.policy,
@@ -191,22 +235,24 @@ export function holderAddress(d: GuardBasis, networkId: 0 | 1): string {
 }
 
 /** The team Settings script: only the funder may propose or apply. */
-export function teamScript(d: Pick<GrantDeployment, "teamSeed" | "funderKeyHash" | "applyDelay">) {
+export function teamScript(d: Pick<GrantDeployment, "teamSeed" | "funderKeyHash" | "funderMultisig" | "applyDelay">) {
   return settingsScript({
     seedUtxo: d.teamSeed,
-    proposeAuth: key(d.funderKeyHash),
-    applyAuth: key(d.funderKeyHash),
+    proposeAuth: funderCredential(d),
+    applyAuth: funderCredential(d),
     applyDelay: d.applyDelay,
     settingsTokenName: SETTINGS_TOKEN_NAME,
   });
 }
 
 /** The funder's release Settings: holds `Tranches { locked }`, funder-only, same delay as team changes. */
-export function releaseScript(d: Pick<GrantDeployment, "funderKeyHash" | "applyDelay"> & { tranches: NonNullable<GrantDeployment["tranches"]> }) {
+export function releaseScript(
+  d: Pick<GrantDeployment, "funderKeyHash" | "funderMultisig" | "applyDelay"> & { tranches: NonNullable<GrantDeployment["tranches"]> },
+) {
   return settingsScript({
     seedUtxo: d.tranches.seed,
-    proposeAuth: key(d.funderKeyHash),
-    applyAuth: key(d.funderKeyHash),
+    proposeAuth: funderCredential(d),
+    applyAuth: funderCredential(d),
     applyDelay: d.applyDelay,
     settingsTokenName: SETTINGS_TOKEN_NAME,
   });
@@ -387,22 +433,42 @@ export class Grant {
       lovelace: bigint;
       /** Of `lovelace`, how much stays locked until the funder releases it. */
       locked?: bigint;
+      /** A committee as the funder (its keys sign what `submit` is given); `funder` still pays. */
+      funderMultisig?: FunderMultisig;
+      /** false when the committee's stake credential is already registered (it funds another grant). */
+      registerFunder?: boolean;
       submit: (built: BuiltTx) => Promise<string>;
     },
   ): Promise<{ grant: Grant; txs: string[]; mintTx: string; fee: bigint }> {
     const builder = new TxBuilder({ network: input.network, provider: input.provider });
     const networkId = networkIdOf(input.network);
+    const opening: string[] = [];
+
+    // 0. A committee funder: register its native script's stake credential
+    // (once per committee), so its zero withdrawals can authorise.
+    if (input.funderMultisig && input.registerFunder !== false) {
+      const native = funderNative(input.funderMultisig);
+      const reward = serializeRewardAddress(resolveNativeScriptHash(native), true, networkId);
+      const reg = await builder.build(
+        [certificate.stakeRegistration({ stake: reward, witness: { native } })],
+        { payer: input.funder },
+      );
+      opening.push(await input.submit(reg));
+    }
+
     const { utxos, changeAddress } = await builder.readPayer(input.funder);
     const teamSeed = utxos[0];
     if (teamSeed === undefined) throw new Error("The funder's wallet has no UTxOs");
     const basis: GuardBasis & { applyDelay: number } = {
       funderKeyHash: keyHashOf(changeAddress),
+      ...(input.funderMultisig ? { funderMultisig: input.funderMultisig } : {}),
       refundAddress: changeAddress,
       teamSeed: { txHash: teamSeed.txHash, outputIndex: teamSeed.outputIndex },
       protocol: input.protocol,
       applyDelay: input.applyDelay,
     };
     const holder = holderAddress(basis, networkId);
+    const approval = funderApproval(basis);
     const locked = input.locked ?? 0n;
     if (locked < 0n || locked > input.lovelace) throw new Error("The locked part must be between 0 and the grant's amount");
     const releaseSeed = locked > 0n ? utxos[1] : undefined;
@@ -421,12 +487,14 @@ export class Grant {
             script: teamScript(basis),
             seedUtxo: toMeshUtxo(teamSeed),
             datum: teamDatum(input.team),
-            applyAuth: key(basis.funderKeyHash),
+            applyAuth: funderCredential(basis),
+            ...approval.authorizer && { authorizer: approval.authorizer },
             networkId,
           }),
           "settings",
           TEAM_LOVELACE,
         ),
+        basis.funderMultisig ? approval.parts : [],
         registerWithdrawalScript(guardScript("admin", basis, networkId)),
         output({ address: holder, value: { lovelace: SEED_LOVELACE } }),
       ],
@@ -449,7 +517,7 @@ export class Grant {
     // locked, and the floor's reference script. Its own transaction: the
     // library's launch parts label their Settings output, so two launches
     // cannot share one, and the reference scripts fill transaction 2.
-    const opening = [firstTx];
+    opening.push(firstTx);
     if (tranches && releaseSeed && s.floor) {
       const release = await builder.build(
         [
@@ -459,12 +527,14 @@ export class Grant {
               script: releaseScript({ ...basis, tranches }),
               seedUtxo: toMeshUtxo(releaseSeed),
               datum: { current: tranchesToData(locked), next: null, nextApply: null },
-              applyAuth: key(basis.funderKeyHash),
+              applyAuth: funderCredential(basis),
+              ...approval.authorizer && { authorizer: approval.authorizer },
               networkId,
             }),
             "settings",
             TEAM_LOVELACE,
           ),
+          basis.funderMultisig ? approval.parts : [],
         ],
         { payer: input.funder },
       );
@@ -507,7 +577,7 @@ export class Grant {
             "wallet",
             input.lovelace,
           ),
-          guard.pubKey({ keyHash: basis.funderKeyHash }),
+          approval.parts,
           // The grant describes itself: its audit page needs only this tx's hash.
           metadata({ metadataLabel: GRANT_METADATA_LABEL, value: grantRecord(grant.deployment) }),
           referenceInput({ utxo: protocolUtxo }),
@@ -542,9 +612,25 @@ export class Grant {
     };
   }
 
+  /**
+   * The outputs of `tx`, retried for a while: a public indexer behind a CDN
+   * can answer 404 for a transaction another of its replicas already serves.
+   */
+  private async outputsOf(tx: string, tries = 15): Promise<UTxO[]> {
+    for (let i = 1; ; i++) {
+      try {
+        const utxos = await this.input.provider.fetchUTxOs(tx);
+        if (utxos.length > 0 || i >= tries) return utxos;
+      } catch (e) {
+        if (i >= tries) throw e;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+
   /** The reference-script UTxOs, by script hash. */
   async refs(): Promise<Map<string, UTxO>> {
-    const utxos = await this.input.provider.fetchUTxOs(this.deployment.refsTx);
+    const utxos = await this.outputsOf(this.deployment.refsTx);
     const table = new Map<string, UTxO>();
     this.scripts.referenced.forEach((script, i) => {
       const u = utxos.find((x) => x.input.outputIndex === i);
@@ -554,7 +640,7 @@ export class Grant {
     const floorTx = this.deployment.tranches?.refTx;
     if (floor && floorTx) {
       // Output 0 of the release transaction.
-      const u = (await this.input.provider.fetchUTxOs(floorTx)).find((x) => x.input.outputIndex === 0);
+      const u = (await this.outputsOf(floorTx)).find((x) => x.input.outputIndex === 0);
       if (u) table.set(hashOf(floor), u);
     }
     return table;
@@ -577,6 +663,16 @@ export class Grant {
     const found = utxos.find((u) => u.output.amount.some((a) => a.unit === unit));
     if (!found) throw new Error(`Team settings not found at ${this.scripts.teamAddress}`);
     return inlineOnly(found);
+  }
+
+  /** How this grant's funder approves a transaction (see `funderApproval`). */
+  private approval() {
+    return funderApproval(this.deployment);
+  }
+
+  /** The committee's zero withdrawal, for parts the library built with a manual authorizer. */
+  private committeeParts(): PartEntry[] {
+    return this.deployment.funderMultisig ? this.approval().parts : [];
   }
 
   /** The funder's release Settings UTxO (grants with tranches only). */
@@ -612,9 +708,10 @@ export class Grant {
       settingsUtxo: utxo,
       datum: decodeReleaseSettings(utxo).datum,
       newValue: tranchesToData(locked),
-      proposeAuth: key(this.deployment.funderKeyHash),
+      proposeAuth: funderCredential(this.deployment),
+      ...this.approval().authorizer && { authorizer: this.approval().authorizer },
     });
-    const built = await this.builder.build(parts, { payer: funder });
+    const built = await this.builder.build([parts, this.committeeParts()], { payer: funder });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
 
@@ -628,9 +725,10 @@ export class Grant {
       settingsUtxo: utxo,
       datum: decodeReleaseSettings(utxo).datum,
       validFrom,
-      applyAuth: key(this.deployment.funderKeyHash),
+      applyAuth: funderCredential(this.deployment),
+      ...this.approval().authorizer && { authorizer: this.approval().authorizer },
     });
-    return this.builder.build(parts, { payer: funder });
+    return this.builder.build([parts, this.committeeParts()], { payer: funder });
   }
 
   /** Lovelace held by the account. */
@@ -738,9 +836,10 @@ export class Grant {
       settingsUtxo: utxo,
       datum: decodeTeamSettings(utxo).datum,
       newValue: walletConfigToData(team),
-      proposeAuth: key(asKey ?? this.deployment.funderKeyHash),
+      proposeAuth: asKey ? key(asKey) : funderCredential(this.deployment),
+      ...!asKey && this.approval().authorizer && { authorizer: this.approval().authorizer },
     });
-    const built = await this.builder.build(parts, { payer: funder });
+    const built = await this.builder.build([parts, asKey ? [] : this.committeeParts()], { payer: funder });
     return { built, applyAfter: proposalTiming(timing).nextApply };
   }
 
@@ -753,9 +852,10 @@ export class Grant {
       settingsUtxo: utxo,
       datum: decodeTeamSettings(utxo).datum,
       validFrom,
-      applyAuth: key(this.deployment.funderKeyHash),
+      applyAuth: funderCredential(this.deployment),
+      ...this.approval().authorizer && { authorizer: this.approval().authorizer },
     });
-    return this.builder.build(parts, { payer: funder });
+    return this.builder.build([parts, this.committeeParts()], { payer: funder });
   }
 
   /**
@@ -775,7 +875,7 @@ export class Grant {
         authorizer: { scriptCbor: this.scripts.admin.code },
         deregisterScripts: [...this.scripts.spenders, this.scripts.gate],
       }),
-      guard.pubKey({ keyHash: this.deployment.funderKeyHash }),
+      this.approval().parts,
       output({
         address: opts.refundTo ?? this.deployment.refundAddress,
         value: { lovelace: held },

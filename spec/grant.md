@@ -37,7 +37,7 @@ The protocol's fee terms live in a second library Settings instance (the
 
 | Actor    | Role                                                                          |
 |----------|-------------------------------------------------------------------------------|
-| Funder   | Opens, tops up and closes grants; proposes and applies team changes and tranche releases. |
+| Funder   | Opens, tops up and closes grants; proposes and applies team changes and tranche releases. A key, or a committee: a native `atLeast` multisig of keys. |
 | Team     | Members of the team Settings; a threshold of them signs each payment.         |
 | Payee    | Any address on the grant's payee list.                                        |
 | Operator | Owns the protocol Settings: fee address, flat fee, fee in basis points, pause. |
@@ -120,6 +120,11 @@ token, and never allows the admin to be unregistered.
 ## Transactions
 
 1. **Launch protocol** (operator): library `launch` of the protocol Settings.
+
+   A committee funder's credential is its native script's hash. Every funder
+   action below then authorises by a zero withdrawal from that script, which
+   `required` of its keys sign, instead of a signature; the script's stake
+   credential is registered once, in its own transaction before opening.
 2. **Open** (funder), three transactions to stay under 16 KB (four with
    tranches):
    1. launch the team Settings; register the admin guard's stake credential;

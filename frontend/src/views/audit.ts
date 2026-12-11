@@ -144,6 +144,11 @@ function rules(s: GrantState) {
               : "Everything is released."),
             s.tranches.pending ? h("dd", { class: "pending" }, `Release announced: down to ${ada(s.tranches.pending.locked)} from ${when(s.tranches.pending.applyAfter)}`) : null)
         : null,
+      d.funderMultisig
+        ? h("div", {}, h("dt", {}, "The funder"),
+            h("dd", {}, `A committee: any ${d.funderMultisig.required} of ${d.funderMultisig.keys.length} keys must sign to act for the funder.`),
+            h("dd", {}, h("ul", {}, d.funderMultisig.keys.map((k) => h("li", { class: "addr" }, short(k, 12, 8))))))
+        : null,
       h("div", {}, h("dt", {}, "Changing the team"), h("dd", {}, `Only the funder can, and only ${duration(d.applyDelay)} after announcing it on chain.`)),
       h("div", {}, h("dt", {}, "Closing"), h("dd", {}, "Only the funder, and everything left goes back to ",
         h("a", { class: "addr", href: explorer.address(d.refundAddress), target: "_blank", rel: "noopener" }, short(d.refundAddress, 12, 8)), ".")),

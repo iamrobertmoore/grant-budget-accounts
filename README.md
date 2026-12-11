@@ -8,7 +8,7 @@
 
 Built by Robert Moore, solo.
 
-A grant committee hands a team 500 ADA. Today that money goes to a plain wallet and the committee waits for a report. With Grant Accounts the funder locks it in a script account with rules: who may sign, which addresses may be paid, how much in one payment, how much a week. The team pays without asking anyone. The funder can change the team, but only after announcing it on chain and waiting, and can close the grant to take back what's left. Anyone can audit every payment from one link, without a wallet.
+A grant committee hands a team 500 ADA. Today that money goes to a plain wallet and the committee waits for a report. With Grant Accounts the funder locks it in a script account with rules: who may sign, which addresses may be paid, how much in one payment, how much a week. The team pays without asking anyone. Part of the grant can stay locked until a milestone is met and the funder releases it. The funder can change the team, but only after announcing it on chain and waiting, and can close the grant to take back what's left. Anyone can audit every payment from one link, without a wallet.
 
 | Try this | Watch what happens |
 |---|---|
@@ -25,17 +25,20 @@ A grant committee hands a team 500 ADA. Today that money goes to a plain wallet 
 
 ## How it works
 
-One grant is three things, and only one of them is my code:
+One grant is up to four things, and two of them are my code:
 
 1. **The account** is the [contracts-library](https://github.com/input-output-hk/contracts-library) Smart wallet (v0.2.0, unmodified) holding a `GRANT` token, with the library's three stock spender scripts: `lovelace_spending_limit` (per payment), `lovelace_spending_period_limit` (per week, running total in the datum) and `full_recipient_allow_list` (payees, change included).
 2. **The team** (keys and threshold) lives in a library Settings instance that only the funder can change, by proposing and then applying after the delay.
 3. **`grant_guard`** ([on-chain/validators/grant_guard.ak](on-chain/validators/grant_guard.ak)) is mine. It is the account's admin and its only depositor: it takes the protocol fee, refuses any reconfiguration, and lets the funder close only by sending every lovelace back to the refund address. Fee terms and a pause flag sit in a second Settings instance, read only when money comes in.
+4. **`tranche_floor`** ([on-chain/validators/tranche_floor.ak](on-chain/validators/tranche_floor.ak)) is mine too, and optional: a fourth spender that refuses any payment leaving the account below a locked amount. The amount lives in a third Settings instance only the funder can change, so releasing a milestone is announced on chain and applies after the delay.
+
+The funder can be one key or a committee: a 2-of-3 (or any m-of-n) native multisig owns the grant, and any m of its keys open, release, change the team and close; one key alone cannot ([committee.integration.test.ts](off-chain/src/committee.integration.test.ts)).
 
 The opening transaction carries the grant's whole description as metadata (label 7182), so the audit page rebuilds everything from public chain data: [off-chain/src/history.ts](off-chain/src/history.ts). Limits are lovelace only. The full protocol is in [spec/grant.md](spec/grant.md).
 
 ## Security
 
-Thirteen attacks, each with a test: overspending one payment or one week, paying someone off the list, forging the week's running total, straddling two weeks, changing the team from inside it, rushing a change past its delay, skipping or underpaying the fee, forged fee settings, double satisfaction across grants, and redirecting the refund. The list, the scripts that stop each one, the tests and the honest limits are in [SECURITY.md](SECURITY.md).
+Nineteen attacks, each with a test: overspending one payment or one week, paying someone off the list, forging the week's running total, straddling two weeks, changing the team from inside it, rushing a change past its delay, skipping or underpaying the fee, forged fee settings, double satisfaction across grants, redirecting the refund, five against milestone tranches (spending into the locked part, spending an announced release early, forged release settings, decoy outputs, unregistering the floor), and acting for a committee funder with too few keys. Fee, refund and floor arithmetic have property tests. The list, the scripts that stop each one, the tests and the honest limits are in [SECURITY.md](SECURITY.md).
 
 ## On preprod
 
