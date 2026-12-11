@@ -526,12 +526,18 @@ export class Grant {
     payee: string;
     lovelace: bigint;
     now?: number;
+    /**
+     * For the threat tests only: build the payment as an attacker would, with
+     * a forged running total in the continuing datum or a validity window
+     * that runs past the end of the period. The scripts must refuse both.
+     */
+    tamper?: { accSpend?: number; validUntil?: number };
   }): Promise<BuiltTx> {
     const { periodMs } = this.deployment.rules;
     const now = input.now ?? (await chainTime(this.input.provider as IFetcher));
     const validFrom = slotStart(this.builder, now);
     const periodEnd = (Math.floor(validFrom / periodMs) + 1) * periodMs;
-    const validUntil = Math.min(slotStart(this.builder, now + PROPOSE_TTL_MS), periodEnd);
+    const validUntil = input.tamper?.validUntil ?? Math.min(slotStart(this.builder, now + PROPOSE_TTL_MS), periodEnd);
 
     const walletUtxo = await this.walletUtxo();
     const prev = readPeriodState(walletUtxo, this.scripts.hashes.perPeriod);
@@ -545,7 +551,7 @@ export class Grant {
       script: this.scripts.wallet,
       walletUtxo,
       settingsUtxo: await this.teamUtxo(),
-      datum: walletDatum(this.scripts.hashes, { period: periodEnd, accSpend }),
+      datum: walletDatum(this.scripts.hashes, { period: periodEnd, accSpend: input.tamper?.accSpend ?? accSpend }),
       payoutAddress: input.payee,
       payoutAmount: [{ unit: "lovelace", quantity: input.lovelace.toString() }],
       changeAmount,
@@ -565,6 +571,8 @@ export class Grant {
     funder: TxWallet,
     team: WalletConfig,
     now?: number,
+    /** For the threat tests only: claim another key as the proposer. */
+    asKey?: string,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider as IFetcher));
     const utxo = await this.teamUtxo();
@@ -575,7 +583,7 @@ export class Grant {
       settingsUtxo: utxo,
       datum: decodeTeamSettings(utxo).datum,
       newValue: walletConfigToData(team),
-      proposeAuth: key(this.deployment.funderKeyHash),
+      proposeAuth: key(asKey ?? this.deployment.funderKeyHash),
     });
     const built = await this.builder.build(parts, { payer: funder });
     return { built, applyAfter: proposalTiming(timing).nextApply };

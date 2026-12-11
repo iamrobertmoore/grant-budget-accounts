@@ -29,6 +29,11 @@
       "attempt": "15 ADA more this week (30 of 40 ADA spent)",
       "script": "lovelace_spending_period_limit",
       "tx": "f42415a09e4fe7943ac725d3911599ee7e74b2ce2fd6f7c4126c7614f754d690"
+    },
+    {
+      "attempt": "25 ADA in one payment (cap 20 ADA), sent from the web page",
+      "script": "lovelace_spending_limit",
+      "tx": "5c6efef62ca6fe15583f519ab1e5cdbf3aff2a4f1e9e413e2502d9a2354efa52"
     }
   ]
 }
