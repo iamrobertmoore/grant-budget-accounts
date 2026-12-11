@@ -18,9 +18,10 @@ A grant committee hands a team 500 ADA. Today that money goes to a plain wallet 
 
 ## The business
 
-- **Who pays:** whoever hands out the money. DAO grant committees, ecosystem grant programmes, protocols paying contributors from a treasury. The funder pays, not the grantee.
-- **How it earns:** 2 ADA per grant plus 1% of every ADA paid in, sent to the operator in the same transaction. My own validator (`grant_guard`) refuses an opening or a top-up that skips or underpays it, so the fee can't be routed around. The live grant paid 7 ADA when it opened with 500.
-- **Why now:** in 2025 Cardano's own treasury started paying vendors through audited smart contracts, with milestones and an administrator who can sweep unspent funds back. That control exists for the one big treasury. Every smaller funder still sends grants to a plain wallet and reads reports. This is the self-serve version for them.
+- **Who pays:** whoever hands out the money, not the grantee. Cardano funds a lot of small teams: Project Catalyst's Fund 14 alone put about 20M ADA into 131 proposals ([fund parameters](https://docs.projectcatalyst.io/previous-funds/fund14-docs/fund-basics/fund-parameters)), and the newer foundation grant pilots already split payments into tranches tied to targets. Add DAO grant committees and protocols paying contributors from a treasury.
+- **How it earns:** 2 ADA per grant plus 1% of every ADA paid in, sent to the operator in the same transaction. My validator (`grant_guard`) refuses an opening or a top-up that skips or underpays it, so the fee can't be routed around. The live grant paid 7 ADA when it opened with 500. A round the size of Fund 14 run through grant accounts would pay about 200,000 ADA.
+- **Why a funder pays 1% instead of using a free multisig:** a multisig makes the committee sign every payment, so either the committee does the team's bookkeeping or it hands over the whole grant at once. Here the team pays its own invoices without asking, the rules make overspending impossible rather than reportable, the funder can still take back what's left, and the public gets an audit page instead of a quarterly report.
+- **Why now:** since 2025 Cardano's own treasury pays its vendors through audited smart contracts with milestones and a way to sweep unspent funds back ([Intersect](https://docs.intersectmbo.org/cardano-facilitation-services/cardano-budget/intersect-administration-services/2025-treasury-withdrawal-smart-contracts)). That control exists for the one big treasury and its administrator. Every smaller funder still sends grants to a plain wallet and reads reports. This is the self-serve version for them.
 
 ## How it works
 
