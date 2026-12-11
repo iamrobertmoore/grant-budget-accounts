@@ -3,7 +3,7 @@ use cardano/assets.{AssetName, PolicyId}
 use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{OutputReference, Transaction}
 use contracts_library/authorization.{is_authorized}
-use grant.{activity, closes_an_account, fee_rule, read_protocol, refund_rule}
+use grant.{activity, closes_an_account, fee_rule, refund_rule}
 
 /// Which job this instance does. Two instances of the same code, two hashes.
 pub type Role {
@@ -28,9 +28,8 @@ validator grant_guard(
 ) {
   withdraw(_redeemer: Data, _account: Credential, tx: Transaction) {
     let a = activity(tx)
-    let p = read_protocol(tx, protocol_policy, protocol_name)
     and {
-      fee_rule(p, a, tx),
+      fee_rule(a, tx, protocol_policy, protocol_name),
       !a.reconfigured,
       when role is {
         Admin -> and {

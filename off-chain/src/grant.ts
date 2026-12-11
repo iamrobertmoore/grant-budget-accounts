@@ -1,26 +1,38 @@
 import {
+  applyParamsToScript,
   type Asset,
   type BuiltTx,
-  deserializeAddress,
   deserializeDatum,
+  guard,
   type IFetcher,
+  mConStr0,
+  mConStr1,
   networkConfig,
   type NetworkInput,
+  output,
   type PlutusScript,
+  pubKeyAddress,
+  referenceInput,
   resolveScriptHash,
+  serializeAddressObj,
+  spend,
   toMeshUtxo,
   TxBuilder,
   type TxWallet,
   type UTxO,
 } from "@meshsdk/core";
 import {
+  addressToData,
   applyParts,
+  credentialToData,
   fullRecipientAllowListScript,
   launchParts,
   lovelaceSpendingLimitScript,
   lovelaceSpendingPeriodLimitScript,
+  outputRefToData,
   proposalTiming,
   proposeParts,
+  registerWithdrawalScript,
   SETTINGS_TOKEN_NAME,
   type SettingsDatum,
   settingsScript,
@@ -38,24 +50,35 @@ import {
   walletSpendParts,
 } from "@contracts-library/meshjs";
 
+import { bundledBlueprint } from "./blueprint.generated.js";
 import type { GiftCardProvider } from "./contract.js";
+import { keyHashOf } from "./keys.js";
+import { mapParts, withLovelace } from "./parts.js";
+import { configOf, feeOwed, feePaid, type ProtocolDeployment, protocolRef, readProtocol } from "./protocol.js";
 import { chainTime, PROPOSE_TTL_MS } from "./settings.js";
+
+export { keyHashOf };
 
 // A grant budget account: one library Smart wallet holding the grant, with
 // three stock spender scripts that every payment must pass, and one library
 // Settings instance holding who may pay (the team's keys and how many must
-// sign). Everything on chain here is the unmodified contracts-library.
+// sign). All of that is the unmodified contracts-library.
 //
 //   per-payment cap  lovelace_spending_limit        net outflow < cap
 //   per-period cap   lovelace_spending_period_limit  sum per fixed period <= cap
 //   payee list       full_recipient_allow_list       every output's address
 //
-// Only the funder can propose a change to the team, and it takes effect only
-// after the Settings apply delay. The funder closes the account and takes back
-// whatever is left.
+// Our own validator, grant_guard (on-chain/validators/grant_guard.ak), runs
+// twice per grant: as the wallet's admin (fee at opening, refund to the funder
+// at close, no reconfiguring) and as its only deposit script (fee on every
+// top-up). Only the funder can propose a change to the team, and it takes
+// effect only after the Settings apply delay.
 
 /** Lovelace locked with the team Settings: room for a team of about ten. */
 export const TEAM_LOVELACE = 3_000_000n;
+
+/** Lovelace of the wallet's one-shot seed output. */
+const SEED_LOVELACE = 2_000_000n;
 
 /** Asset name of the grant account's NFT: hex of "GRANT". */
 export const GRANT_TOKEN_NAME = "4752414e54";
@@ -79,13 +102,19 @@ export type GrantRules = {
 /** Everything needed to re-derive a grant's scripts. Persist it; it is public. */
 export type GrantDeployment = {
   funderKeyHash: string;
-  /** Seed of the team Settings instance. */
+  /** Where the remainder goes at close (the funder's own address). */
+  refundAddress: string;
+  /** Seed of the team Settings instance; also makes this grant's guard unique. */
   teamSeed: { txHash: string; outputIndex: number };
   /** Seed of the wallet (the one-shot NFT). */
   walletSeed: { txHash: string; outputIndex: number };
   /** Minimum ms between a team-change proposal and its apply. */
   applyDelay: number;
   rules: GrantRules;
+  /** The protocol (fees) this grant pays into. */
+  protocol: ProtocolDeployment;
+  /** Transaction whose outputs 0 to 3 hold the wallet and spender scripts. */
+  refsTx: string;
 };
 
 export type GrantInput = {
@@ -93,21 +122,55 @@ export type GrantInput = {
   network: NetworkInput;
 };
 
+type Seed = { txHash: string; outputIndex: number };
+
 const key = (hash: string) => ({ kind: "key", hash }) as const;
+const hashOf = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
 
 function networkIdOf(network: NetworkInput): 0 | 1 {
   return networkConfig(network).networkId === 1 ? 1 : 0;
 }
 
-/** Payment key hash behind an address. */
-export function keyHashOf(address: string): string {
-  const { pubKeyHash } = deserializeAddress(address);
-  if (!pubKeyHash) throw new Error(`${address} has no payment key`);
-  return pubKeyHash;
+function guardCode(): string {
+  const v = bundledBlueprint?.validators.find((x) => x.title === "grant_guard.grant_guard.withdraw");
+  if (!v) throw new Error("grant_guard is not in the blueprint: build the on-chain component first");
+  return v.compiledCode;
+}
+
+/** The parts of a deployment that fix the guard (known before the wallet). */
+type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "refundAddress" | "teamSeed" | "protocol">;
+
+/** One instance of grant_guard: `admin` or the deposit `gate`. */
+export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 | 1): PlutusScript {
+  const ref = protocolRef(d.protocol, networkId);
+  const code = applyParamsToScript(
+    guardCode(),
+    [
+      role === "admin" ? mConStr0([]) : mConStr1([]),
+      credentialToData(key(d.funderKeyHash)),
+      addressToData(d.refundAddress),
+      outputRefToData(d.teamSeed),
+      ref.policy,
+      ref.name,
+    ],
+    "Mesh",
+  );
+  return { code, version: "V3" };
+}
+
+/**
+ * Where a grant keeps its wallet seed and reference scripts: the funder's
+ * payment key with the admin guard as stake credential. Ordinary wallets do
+ * not list it, so their coin selection never spends what sits there; the
+ * funder reclaims it after closing.
+ */
+export function holderAddress(d: GuardBasis, networkId: 0 | 1): string {
+  const admin = guardScript("admin", d, networkId);
+  return serializeAddressObj(pubKeyAddress(d.funderKeyHash, hashOf(admin), true), networkId);
 }
 
 /** The team Settings script: only the funder may propose or apply. */
-export function teamScript(d: GrantDeployment): PlutusScript {
+export function teamScript(d: Pick<GrantDeployment, "teamSeed" | "funderKeyHash" | "applyDelay">) {
   return settingsScript({
     seedUtxo: d.teamSeed,
     proposeAuth: key(d.funderKeyHash),
@@ -118,17 +181,19 @@ export function teamScript(d: GrantDeployment): PlutusScript {
 }
 
 /** Every script of a grant, derived from its deployment. */
-export function grantScripts(d: GrantDeployment, networkId: 0 | 1) {
+export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 1) {
   const team = teamScript(d);
-  const teamPolicy = resolveScriptHash(team.code, team.version);
+  const teamPolicy = hashOf(team);
+  const admin = guardScript("admin", d, networkId);
+  const gate = guardScript("gate", d, networkId);
   const wallet = smartWalletScript({
     seedUtxo: d.walletSeed,
     settingsPolicy: teamPolicy,
     settingsTokenName: SETTINGS_TOKEN_NAME,
     walletTokenName: GRANT_TOKEN_NAME,
-    admin: key(d.funderKeyHash),
+    admin: { kind: "script", hash: hashOf(admin) },
   });
-  const walletHash = resolveScriptHash(wallet.code, wallet.version);
+  const walletHash = hashOf(wallet);
   const pin = { wallet: { kind: "script", hash: walletHash } as const, walletTokenName: GRANT_TOKEN_NAME };
   const perPayment = lovelaceSpendingLimitScript({ ...pin, bound: d.rules.perPaymentCap });
   const perPeriod = lovelaceSpendingPeriodLimitScript({
@@ -137,17 +202,26 @@ export function grantScripts(d: GrantDeployment, networkId: 0 | 1) {
     maxSpend: d.rules.periodCap,
   });
   const payees = fullRecipientAllowListScript({ ...pin, allowed: d.rules.payees });
-  const hash = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
   return {
     team,
     teamPolicy,
     teamAddress: settingsScriptAddress(team, networkId),
+    admin,
+    gate,
+    holder: holderAddress(d, networkId),
     wallet,
     walletHash,
     walletAddress: smartWalletScriptAddress(wallet, networkId),
     walletUnit: walletHash + GRANT_TOKEN_NAME,
     spenders: [perPayment, perPeriod, payees],
-    hashes: { perPayment: hash(perPayment), perPeriod: hash(perPeriod), payees: hash(payees) },
+    /** Scripts published as reference scripts, in output order. */
+    referenced: [wallet, perPayment, perPeriod, payees],
+    hashes: {
+      perPayment: hashOf(perPayment),
+      perPeriod: hashOf(perPeriod),
+      payees: hashOf(payees),
+      gate: hashOf(gate),
+    },
   };
 }
 
@@ -155,7 +229,7 @@ export function grantScripts(d: GrantDeployment, networkId: 0 | 1) {
 export type PeriodState = { period: number; accSpend: number };
 
 function walletDatum(
-  hashes: { perPayment: string; perPeriod: string; payees: string },
+  hashes: { perPayment: string; perPeriod: string; payees: string; gate: string },
   period: PeriodState,
 ): WalletDatum {
   return {
@@ -164,7 +238,7 @@ function walletDatum(
       { scriptHash: hashes.perPeriod, data: spendingPeriodStateToData(period) },
       { scriptHash: hashes.payees, data: 0 },
     ],
-    depositors: [],
+    depositors: [{ scriptHash: hashes.gate, data: 0 }],
   };
 }
 
@@ -179,21 +253,21 @@ export function readPeriodState(utxo: UTxO, perPeriodHash: string): PeriodState 
   return { period: Number(entry.v.fields[0].int), accSpend: Number(entry.v.fields[1].int) };
 }
 
-/**
- * Set the lovelace of the parts' output labelled `label`. The library's mint
- * and launch parts lock a 1.5 ADA minimum: a grant is funded in its mint, and
- * the team Settings gets headroom for a larger pending team.
- */
-function withLovelace<T>(parts: T, label: string, lovelace: bigint): T {
-  const walk = (p: unknown): unknown => {
-    if (Array.isArray(p)) return p.map(walk);
-    const part = p as { kind?: string; label?: string; output?: { amount: { coin: string } } };
-    if (part && part.kind === "output" && part.label === label && part.output) {
-      return { ...part, output: { ...part.output, amount: { ...part.output.amount, coin: lovelace.toString() } } };
-    }
-    return p;
-  };
-  return walk(parts) as T;
+/** Use reference scripts (from `refs`) wherever the parts attach one of them. */
+function byReference<T>(parts: T, refs: Map<string, UTxO>): T {
+  return mapParts(parts, (p) => {
+    if (p.type !== "attached" || typeof p.scriptHash !== "string") return undefined;
+    const utxo = refs.get(p.scriptHash);
+    if (!utxo) return undefined;
+    const { input, utxo: resolved } = referenceInput({ utxo }) as unknown as { input: unknown; utxo: unknown };
+    return {
+      type: "reference",
+      input,
+      utxo: resolved,
+      version: p.version,
+      scriptHash: p.scriptHash,
+    };
+  });
 }
 
 function teamDatum(config: WalletConfig): SettingsDatum {
@@ -208,9 +282,12 @@ function teamDatum(config: WalletConfig): SettingsDatum {
  */
 function inlineOnly(utxo: UTxO): UTxO {
   if (!utxo.output.plutusData) return utxo;
-  const { dataHash: _drop, ...output } = utxo.output;
-  return { ...utxo, output };
+  const { dataHash: _drop, ...rest } = utxo.output;
+  return { ...utxo, output: rest };
 }
+
+/** Min-UTxO for an output carrying a reference script of `bytes`, with margin. */
+const refLovelace = (bytes: number) => BigInt(bytes + 400) * 4_310n;
 
 /** A grant account, for funders and team members. */
 export class Grant {
@@ -218,20 +295,26 @@ export class Grant {
   readonly scripts: ReturnType<typeof grantScripts>;
   private readonly input: GrantInput;
   private readonly builder: TxBuilder;
+  private readonly networkId: 0 | 1;
 
   constructor(input: GrantInput & { deployment: GrantDeployment }) {
     this.input = input;
     this.deployment = input.deployment;
-    this.scripts = grantScripts(input.deployment, networkIdOf(input.network));
+    this.networkId = networkIdOf(input.network);
+    this.scripts = grantScripts(input.deployment, this.networkId);
     this.builder = new TxBuilder({ network: input.network, provider: input.provider });
   }
 
   /**
-   * Open a grant in two transactions (one would exceed the 16 KB limit):
-   * launch the team Settings (members and threshold), then mint the account
-   * with its three rules, holding `lovelace`. The funder's wallet pays, signs
-   * and supplies both one-shot seeds. `submit` signs, submits and waits for
-   * each transaction. Top the account up later with `fund`.
+   * Open a grant holding `lovelace`, in three transactions (16 KB each at most):
+   *
+   *   1. the team Settings (members and threshold), the admin guard's stake
+   *      registration, and the wallet's one-shot seed at the holder address;
+   *   2. the wallet and spender scripts, published as reference scripts;
+   *   3. the account itself: NFT, three rules, the deposit gate, the funding,
+   *      and the protocol fee, which the admin guard enforces.
+   *
+   * The funder's wallet pays and signs. `submit` signs, submits and waits.
    */
   static async open(
     input: GrantInput & {
@@ -239,65 +322,109 @@ export class Grant {
       team: WalletConfig;
       rules: GrantRules;
       applyDelay: number;
-      /** Lovelace the account starts with. */
+      protocol: ProtocolDeployment;
+      /** Lovelace the account starts with (the fee is paid on top). */
       lovelace: bigint;
       submit: (built: BuiltTx) => Promise<string>;
     },
-  ): Promise<{ grant: Grant; txs: string[] }> {
+  ): Promise<{ grant: Grant; txs: string[]; fee: bigint }> {
     const builder = new TxBuilder({ network: input.network, provider: input.provider });
     const networkId = networkIdOf(input.network);
-
-    // 1. The team Settings: who may pay, changed only by the funder, late.
-    const first = await builder.readPayer(input.funder);
-    const teamSeed = first.utxos[0];
+    const { utxos, changeAddress } = await builder.readPayer(input.funder);
+    const teamSeed = utxos[0];
     if (teamSeed === undefined) throw new Error("The funder's wallet has no UTxOs");
-    const funderKeyHash = keyHashOf(first.changeAddress);
-    const teamOnly = {
-      funderKeyHash,
+    const basis: GuardBasis & { applyDelay: number } = {
+      funderKeyHash: keyHashOf(changeAddress),
+      refundAddress: changeAddress,
       teamSeed: { txHash: teamSeed.txHash, outputIndex: teamSeed.outputIndex },
+      protocol: input.protocol,
       applyDelay: input.applyDelay,
     };
-    const launch = await builder.build(
-      withLovelace(launchParts({
-        script: teamScript({ ...teamOnly, walletSeed: teamOnly.teamSeed, rules: input.rules }),
-        seedUtxo: toMeshUtxo(teamSeed),
-        datum: teamDatum(input.team),
-        applyAuth: key(funderKeyHash),
-        networkId,
-      }), "settings", TEAM_LOVELACE),
+    const holder = holderAddress(basis, networkId);
+
+    // 1. Team Settings, admin guard registration, wallet seed.
+    const first = await builder.build(
+      [
+        withLovelace(
+          launchParts({
+            script: teamScript(basis),
+            seedUtxo: toMeshUtxo(teamSeed),
+            datum: teamDatum(input.team),
+            applyAuth: key(basis.funderKeyHash),
+            networkId,
+          }),
+          "settings",
+          TEAM_LOVELACE,
+        ),
+        registerWithdrawalScript(guardScript("admin", basis, networkId)),
+        output({ address: holder, value: { lovelace: SEED_LOVELACE } }),
+      ],
       { payer: input.funder },
     );
-    const teamTx = await input.submit(launch);
+    const firstTx = await input.submit(first);
+    const seedUtxo = (await input.provider.fetchAddressUTxOs(holder)).find(
+      (u) => u.input.txHash === firstTx,
+    );
+    if (!seedUtxo) throw new Error("The wallet seed did not appear at the holder address");
+    const walletSeed: Seed = { txHash: seedUtxo.input.txHash, outputIndex: seedUtxo.input.outputIndex };
 
-    // 2. The account: its seed is any UTxO the funder holds now.
-    const second = await builder.readPayer(input.funder);
-    const walletSeed = second.utxos[0];
-    if (walletSeed === undefined) throw new Error("The funder's wallet has no UTxOs");
-    const deployment: GrantDeployment = {
-      ...teamOnly,
-      walletSeed: { txHash: walletSeed.txHash, outputIndex: walletSeed.outputIndex },
-      rules: input.rules,
-    };
-    const grant = new Grant({ ...input, deployment });
-    const s = grant.scripts;
-    const mint = await builder.build(
-      withLovelace(
-        walletMintParts({
-          script: s.wallet,
-          walletTokenName: GRANT_TOKEN_NAME,
-          seedUtxo: toMeshUtxo(walletSeed),
-          datum: walletDatum(s.hashes, { period: 0, accSpend: 0 }),
-          admin: key(funderKeyHash),
-          registerScripts: s.spenders,
-          networkId,
+    // 2. Reference scripts.
+    const draft = { ...basis, walletSeed, rules: input.rules };
+    const s = grantScripts(draft, networkId);
+    const refs = await builder.build(
+      s.referenced.map((script) =>
+        output({
+          address: holder,
+          value: { lovelace: refLovelace(script.code.length / 2) },
+          scriptRef: script,
         }),
-        "wallet",
-        input.lovelace,
+      ),
+      { payer: input.funder },
+    );
+    const refsTx = await input.submit(refs);
+
+    // 3. The account, funded, with the fee paid.
+    const grant = new Grant({ ...input, deployment: { ...draft, refsTx } });
+    const { utxo: protocolUtxo, config } = await readProtocol(input.provider, input.protocol, networkId);
+    const fee = feePaid(feeOwed(config, 1, input.lovelace));
+    const mint = await builder.build(
+      byReference(
+        [
+          withLovelace(
+            walletMintParts({
+              script: s.wallet,
+              walletTokenName: GRANT_TOKEN_NAME,
+              seedUtxo: seedUtxo,
+              datum: walletDatum(s.hashes, { period: 0, accSpend: 0 }),
+              admin: { kind: "script", hash: hashOf(s.admin) },
+              authorizer: { scriptCbor: s.admin.code },
+              registerScripts: [...s.spenders, s.gate],
+              networkId,
+            }),
+            "wallet",
+            input.lovelace,
+          ),
+          guard.pubKey({ keyHash: basis.funderKeyHash }),
+          referenceInput({ utxo: protocolUtxo }),
+          output({ address: configOf(input.protocol).feeAddress, value: { lovelace: fee } }),
+        ],
+        await grant.refs(),
       ),
       { payer: input.funder },
     );
     const mintTx = await input.submit(mint);
-    return { grant, txs: [teamTx, mintTx] };
+    return { grant, txs: [firstTx, refsTx, mintTx], fee };
+  }
+
+  /** The reference-script UTxOs, by script hash. */
+  async refs(): Promise<Map<string, UTxO>> {
+    const utxos = await this.input.provider.fetchUTxOs(this.deployment.refsTx);
+    const table = new Map<string, UTxO>();
+    this.scripts.referenced.forEach((script, i) => {
+      const u = utxos.find((x) => x.input.outputIndex === i);
+      if (u) table.set(hashOf(script), u);
+    });
+    return table;
   }
 
   /** The account UTxO (the one holding the grant NFT). */
@@ -325,25 +452,40 @@ export class Grant {
     return BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
   }
 
-  /** Build a deposit of `lovelace` into the account, paid by `wallet`. */
-  async fund(wallet: TxWallet, lovelace: bigint): Promise<BuiltTx> {
+  /**
+   * Build a deposit of `lovelace` into the account, paid by `wallet`, with the
+   * protocol fee on it. `fee` overrides the amount paid (the attack panel uses
+   * it to show the deposit gate refusing a short fee).
+   */
+  async fund(wallet: TxWallet, lovelace: bigint, opts: { fee?: bigint } = {}): Promise<BuiltTx> {
     const walletUtxo = await this.walletUtxo();
     const period = readPeriodState(walletUtxo, this.scripts.hashes.perPeriod);
-    const parts = walletDepositParts({
-      script: this.scripts.wallet,
-      walletUtxo,
-      datum: walletDatum(this.scripts.hashes, period),
-      deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
-    });
-    return this.builder.build(parts, { payer: wallet });
+    const { utxo: protocolUtxo, config } = await readProtocol(
+      this.input.provider,
+      this.deployment.protocol,
+      this.networkId,
+    );
+    const fee = opts.fee ?? feePaid(feeOwed(config, 0, lovelace));
+    const parts = [
+      walletDepositParts({
+        script: this.scripts.wallet,
+        walletUtxo,
+        datum: walletDatum(this.scripts.hashes, period),
+        deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
+        depositorScripts: [this.scripts.gate],
+      }),
+      referenceInput({ utxo: protocolUtxo }),
+      fee > 0n ? output({ address: configOf(this.deployment.protocol).feeAddress, value: { lovelace: fee } }) : [],
+    ];
+    return this.builder.build(byReference(parts, await this.refs()), { payer: wallet });
   }
 
   /**
    * Build a payment of `lovelace` to `payee`, signed by `signers` (team key
    * hashes) and paid for by `member`, whose change address must be on the
    * payee list. The validity window sits inside the current period, as the
-   * period cap requires. Builds even when a rule will reject it: the chain
-   * (or the local evaluator) is the judge.
+   * period cap requires. A payment that breaks a rule fails to build: the
+   * scripts are evaluated before anything is signed.
    */
   async pay(input: {
     member: TxWallet;
@@ -379,7 +521,7 @@ export class Grant {
       validFrom,
       validUntil,
     });
-    return this.builder.build(parts, { payer: input.member });
+    return this.builder.build(byReference(parts, await this.refs()), { payer: input.member });
   }
 
   /**
@@ -420,16 +562,40 @@ export class Grant {
     return this.builder.build(parts, { payer: funder });
   }
 
-  /** Build the close: burn the NFT; everything left returns to the funder. */
-  async close(funder: TxWallet): Promise<BuiltTx> {
-    const parts = walletCloseParts({
-      script: this.scripts.wallet,
-      walletTokenName: GRANT_TOKEN_NAME,
-      walletUtxo: await this.walletUtxo(),
-      admin: key(this.deployment.funderKeyHash),
-      deregisterScripts: this.scripts.spenders,
-    });
-    return this.builder.build(parts, { payer: funder });
+  /**
+   * Build the close: burn the NFT and send everything the account holds to
+   * the refund address (the admin guard refuses anything less). `refundTo`
+   * overrides the destination (the attack panel uses it).
+   */
+  async close(funder: TxWallet, opts: { refundTo?: string } = {}): Promise<BuiltTx> {
+    const walletUtxo = await this.walletUtxo();
+    const held = BigInt(walletUtxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+    const parts = [
+      walletCloseParts({
+        script: this.scripts.wallet,
+        walletTokenName: GRANT_TOKEN_NAME,
+        walletUtxo,
+        admin: { kind: "script", hash: hashOf(this.scripts.admin) },
+        authorizer: { scriptCbor: this.scripts.admin.code },
+        deregisterScripts: [...this.scripts.spenders, this.scripts.gate],
+      }),
+      guard.pubKey({ keyHash: this.deployment.funderKeyHash }),
+      output({
+        address: opts.refundTo ?? this.deployment.refundAddress,
+        value: { lovelace: held },
+      }),
+    ];
+    return this.builder.build(byReference(parts, await this.refs()), { payer: funder });
+  }
+
+  /** After closing: return the seed-holder's reference-script deposits. */
+  async reclaim(funder: TxWallet): Promise<BuiltTx> {
+    const utxos = await this.input.provider.fetchAddressUTxOs(this.scripts.holder);
+    if (utxos.length === 0) throw new Error("Nothing to reclaim");
+    return this.builder.build(
+      utxos.map((utxo) => spend.pubKey({ utxo })),
+      { payer: funder },
+    );
   }
 }
 

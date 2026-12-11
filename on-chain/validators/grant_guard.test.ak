@@ -247,6 +247,11 @@ test close_refunds_everything_to_funder() {
   run(Admin, close_tx([funder_key], 70 * ada))
 }
 
+test close_needs_no_protocol_settings() {
+  // The refund never depends on the operator: no settings read at close.
+  run(Admin, Transaction { ..close_tx([funder_key], 70 * ada), reference_inputs: [] })
+}
+
 test close_by_someone_else() fail {
   run(Admin, close_tx([other_key], 70 * ada))
 }

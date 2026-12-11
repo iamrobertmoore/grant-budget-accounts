@@ -5,6 +5,7 @@ import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { decodeTeamSettings, Grant, keyHashOf } from "./grant.js";
+import { launchProtocol } from "./protocol.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 
 // The grant lifecycle on a local Yaci devnet, end to end. Each rejection here
@@ -59,6 +60,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
 
     const funder = await newWallet(provider, ["10", "1000", "1000"]);
     const lead = await newWallet(provider, ["10", "100"]);
+    const operator = await newWallet(provider, ["10", "100"]);
     const payee = await newWallet(provider, []);
     const second = await newWallet(provider, []);
     const leadKey = keyHashOf(lead.address);
@@ -73,6 +75,21 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
       provider,
     );
     const input = { provider, network };
+    const lovelaceAt = async (address: string) =>
+      (await provider.fetchAddressUTxOs(address)).reduce(
+        (n, u) => n + BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0"),
+        0n,
+      );
+
+    // The protocol: 2 ADA per grant plus 1% of everything paid in, to the operator.
+    const launched = await launchProtocol({
+      ...input,
+      wallet: operator.wallet,
+      config: { feeAddress: operator.address, flatFee: 2n * ADA, feeBps: 100, paused: false },
+    });
+    await waitForTx(provider, await submit(launched.built));
+    const protocol = launched.deployment;
+    const operatorStart = await lovelaceAt(operator.address);
 
     // Open: team = the lead alone; rules = 20 ADA per payment, 30 ADA a week,
     // only the payee (and the lead's own change address) may receive.
@@ -87,6 +104,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
         payees: [payee.address, lead.address],
       },
       applyDelay: 20_000,
+      protocol,
       lovelace: 90n * ADA,
       submit: async (built) => {
         const hash = await submit(built);
@@ -96,10 +114,15 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     });
 
     expect(await grant.balance()).toBe(90n * ADA);
-    // Top it up by 10 ADA.
+    // Opening paid 2 ADA + 1% of 90 ADA to the operator.
+    expect(await lovelaceAt(operator.address)).toBe(operatorStart + 2_900_000n);
+    // A top-up that skips the fee is refused by the deposit gate.
+    await expect(grant.fund(funder.wallet, 10n * ADA, { fee: 0n })).rejects.toThrow();
+    // Top it up by 10 ADA. 1% is 0.1 ADA, paid as the 1 ADA minimum output.
     await waitForTx(provider, await submit(await grant.fund(funder.wallet, 10n * ADA)));
     const funded = await grant.balance();
     expect(funded).toBe(100n * ADA);
+    expect(await lovelaceAt(operator.address)).toBe(operatorStart + 3_900_000n);
 
     const pay = (to: string, ada: bigint) =>
       grant.pay({ member: lead.wallet, signers: [leadKey], payee: to, lovelace: ada * ADA });
@@ -127,7 +150,9 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     await waitForTx(provider, await submit(await grant.applyTeam(funder.wallet)));
     expect(decodeTeamSettings(await grant.teamUtxo()).current.threshold).toBe(2);
 
-    // 6. Close: the NFT burns and the remainder returns to the funder.
+    // 6. Close: a refund sent anywhere but the funder is refused...
+    await expect(grant.close(funder.wallet, { refundTo: lead.address })).rejects.toThrow();
+    // ...and the real close burns the NFT and returns the remainder.
     const before = await provider.fetchAddressUTxOs(funder.address);
     const sum = (us: typeof before) =>
       us.reduce(
@@ -138,7 +163,10 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     await waitForTx(provider, await submit(await grant.close(funder.wallet)));
     await expect(grant.walletUtxo()).rejects.toThrow();
     const gained = sum(await provider.fetchAddressUTxOs(funder.address)) - sum(before);
-    // Remainder back, less the network fee, plus the three script deposits.
+    // Remainder back, less the network fee, plus the four script deposits.
     expect(gained).toBeGreaterThan(remainder - 2n * ADA);
+    // 7. Reclaim the reference-script and seed-holder deposits.
+    await waitForTx(provider, await submit(await grant.reclaim(funder.wallet)));
+    expect(await lovelaceAt(grant.scripts.holder)).toBe(0n);
   }, 900_000);
 });

@@ -164,9 +164,21 @@ pub fn read_protocol(
 }
 
 /// Money entering grant accounts: the protocol is live and its fee is paid.
-pub fn fee_rule(p: GrantProtocol, a: Activity, tx: Transaction) -> Bool {
+/// The protocol settings are read only then, so a payment or a close never
+/// depends on them: the operator cannot hold a funder's refund hostage.
+pub fn fee_rule(
+  a: Activity,
+  tx: Transaction,
+  protocol_policy: PolicyId,
+  protocol_name: AssetName,
+) -> Bool {
   let entering = a.opened > 0 || a.deposited > 0
-  !entering || !p.paused && paid_to(tx, p.fee_address) >= fee_owed(p, a)
+  if entering {
+    let p = read_protocol(tx, protocol_policy, protocol_name)
+    !p.paused && paid_to(tx, p.fee_address) >= fee_owed(p, a)
+  } else {
+    True
+  }
 }
 
 /// Accounts closing: the refund address receives at least what they held.
