@@ -1,7 +1,7 @@
 {
   "name": "grant-budget-accounts-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for grant-budget-accounts \u2014 importable as a library",
+  "description": "Off-chain grant budget accounts on contracts-library smart wallets and Settings: importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

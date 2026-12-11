@@ -21,7 +21,7 @@ import {
   settingsScriptAddress,
 } from "@contracts-library/meshjs";
 
-import type { GiftCardProvider } from "./contract.js";
+import type { ChainProvider } from "./chain.js";
 import { keyHashOf } from "./keys.js";
 import { withLovelace } from "./parts.js";
 
@@ -103,7 +103,7 @@ export function feeOwed(c: ProtocolConfig, opened: number, lovelaceIn: bigint): 
 
 /** Launch the protocol Settings, owned by the wallet's key. */
 export async function launchProtocol(input: {
-  provider: GiftCardProvider;
+  provider: ChainProvider;
   network: NetworkInput;
   wallet: TxWallet;
   config: ProtocolConfig;
@@ -133,7 +133,7 @@ type PlutusJson = { constructor?: number | bigint; fields?: PlutusJson[]; int?: 
 
 /** The protocol Settings UTxO and its current fees and pause switch. */
 export async function readProtocol(
-  provider: GiftCardProvider,
+  provider: ChainProvider,
   d: ProtocolDeployment,
   networkId: number,
 ): Promise<{ utxo: UTxO; config: ProtocolConfig }> {

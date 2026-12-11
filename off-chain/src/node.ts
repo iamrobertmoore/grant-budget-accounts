@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
 import {
@@ -10,14 +10,13 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
-import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
+import { type ChainProvider, chainTime } from "./chain.js";
 
-// Node-only helpers: reading configuration from the environment, persisting the
-// Settings deployment, and wiring up a provider + wallet. Importing this in a
-// browser bundle would pull in `node:fs` (via dotenv); frontends import the
-// package root ("." → ./contract + ./settings), which already carries the
-// bundled blueprint, and build their own BrowserWallet.
+// Node-only helpers: reading configuration from the environment, wiring up a
+// provider + wallet, and waiting on the chain. Importing this in a browser
+// bundle would pull in `node:fs` (via dotenv); frontends import the package's
+// "/browser" entry, which already carries the bundled blueprint, and build
+// their own BrowserWallet.
 
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
@@ -42,7 +41,8 @@ const KOIOS_NETWORKS = { preview: "preview", preprod: "preprod", mainnet: "api" 
 //   3. BLOCKFROST_API_KEY set → Blockfrost (its project id names the network).
 //   4. Otherwise → Koios, the public fallback. It works without a key at a
 //      lower rate limit; KOIOS_API_KEY (a free Koios token) raises it.
-export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
+type MeshProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
+export type { ChainProvider };
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
@@ -50,7 +50,7 @@ export type ProviderConfig =
   | { kind: "blockfrost-key"; projectId: string }
   | { kind: "koios"; network: (typeof KOIOS_NETWORKS)[Network]; token?: string };
 
-export type GiftCardEnv = {
+export type ChainEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
@@ -58,7 +58,7 @@ export type GiftCardEnv = {
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: ChainEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -122,7 +122,7 @@ export function loadEnv(
 }
 
 /** Construct the chain provider described by the resolved environment. */
-export function createProvider(config: ProviderConfig): ChainProvider {
+export function createProvider(config: ProviderConfig): MeshProvider {
   if (config.kind === "yaci") {
     // Two-arg form wires up the faucet/topup admin API when available.
     return config.adminUrl
@@ -158,7 +158,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: ChainEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -190,31 +190,12 @@ export async function resolveNetwork(
 }
 
 /**
- * Where the Settings deployment is persisted. It names public chain data (a
- * seed UTxO and a key hash), so committing it is safe; it is per network, and
- * a reset devnet needs a fresh `just settings-init`.
- */
-export const DEPLOYMENT_FILE = "settings.json";
-
-export function loadDeployment(path = DEPLOYMENT_FILE): SettingsDeployment | null {
-  if (!existsSync(path)) return null;
-  return JSON.parse(readFileSync(path, "utf-8")) as SettingsDeployment;
-}
-
-export function saveDeployment(
-  deployment: SettingsDeployment,
-  path = DEPLOYMENT_FILE,
-): void {
-  writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`);
-}
-
-/**
  * Wire up a provider (devnet, Demeter, Blockfrost or Koios, per the environment) and a
  * mnemonic-backed MeshWallet. The wallet is initialized and ready to use.
  */
-export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
+export async function createWalletFromEnv(env: ChainEnv): Promise<{
   wallet: MeshWallet;
-  provider: ChainProvider;
+  provider: MeshProvider;
 }> {
   // The wallet and the contracts share this one provider object on purpose:
   // MeshWallet reads its UTxOs through the provider's shared cache (kept for
@@ -229,35 +210,6 @@ export async function createWalletFromEnv(env: GiftCardEnv): Promise<{
   });
   await wallet.init();
   return { wallet, provider };
-}
-
-/**
- * Wire up the provider, the wallet, the Settings instance in `deployment`, and
- * a GiftCardContract gated by it. Backend convenience; a frontend constructs
- * ProtocolSettings / GiftCardContract directly with its own wallet.
- */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
-  deployment: SettingsDeployment;
-}): Promise<{
-  contract: GiftCardContract;
-  settings: ProtocolSettings;
-  wallet: MeshWallet;
-  provider: ChainProvider;
-}> {
-  const { env, deployment } = options;
-  const { wallet, provider } = await createWalletFromEnv(env);
-  const network = await resolveNetwork(env, provider);
-
-  const settings = new ProtocolSettings({ provider, wallet, network, deployment });
-  const contract = new GiftCardContract({
-    provider,
-    network,
-    wallet,
-    settings: settings.ref,
-  });
-
-  return { contract, settings, wallet, provider };
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

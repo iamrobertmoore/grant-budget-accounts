@@ -53,12 +53,11 @@ import {
 } from "@contracts-library/meshjs";
 
 import { bundledBlueprint } from "./blueprint.generated.js";
-import type { GiftCardProvider } from "./contract.js";
+import { type ChainProvider, chainTime, PROPOSE_TTL_MS } from "./chain.js";
 import { type ChainReader, GRANT_METADATA_LABEL, grantRecord, readGrantRecord } from "./history.js";
 import { keyHashOf } from "./keys.js";
 import { mapParts, withLovelace } from "./parts.js";
 import { configOf, feeOwed, feePaid, type ProtocolDeployment, protocolRef, readProtocol } from "./protocol.js";
-import { chainTime, PROPOSE_TTL_MS } from "./settings.js";
 
 export { keyHashOf };
 
@@ -121,7 +120,7 @@ export type GrantDeployment = {
 };
 
 export type GrantInput = {
-  provider: GiftCardProvider;
+  provider: ChainProvider;
   network: NetworkInput;
   /** Overrides the builder's evaluator (see refusal.ts for the attack panel's). */
   evaluator?: IEvaluator | null;
