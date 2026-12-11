@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { decodeTeamSettings, Grant, keyHashOf } from "./grant.js";
 import { launchProtocol } from "./protocol.js";
+import { refusalEvaluator } from "./refusal.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 
 // The grant lifecycle on a local Yaci devnet, end to end. Each rejection here
@@ -149,6 +150,14 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     await waitUntil(provider, proposal.applyAfter);
     await waitForTx(provider, await submit(await grant.applyTeam(funder.wallet)));
     expect(decodeTeamSettings(await grant.teamUtxo()).current.threshold).toBe(2);
+
+    // The same refusal from the node itself: signed and submitted, it is rejected.
+    const evaluator = refusalEvaluator(provider);
+    const attacker = new Grant({ provider, network, evaluator, deployment: grant.deployment });
+    const overCap = await attacker.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 25n * ADA });
+    expect(evaluator.last?.reason).toMatch(/failed/);
+    const nodeSaid = await submit(overCap).then(() => "accepted", (e) => String((e as Error).message));
+    expect(nodeSaid).toMatch(/ledger refused/);
 
     // 6. Close: a refund sent anywhere but the funder is refused...
     await expect(grant.close(funder.wallet, { refundTo: lead.address })).rejects.toThrow();

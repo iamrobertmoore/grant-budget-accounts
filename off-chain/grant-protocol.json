@@ -1,0 +1,14 @@
+{
+  "seedUtxo": {
+    "txHash": "c991f36bd9453b9695b14240edbec0c3ae5b94b7cfb1e3414ba4227fb725984c",
+    "outputIndex": 1
+  },
+  "authKeyHash": "f26a1b184c4fc1b110da463fab262f821774552434c61fd5e6e92c4e",
+  "applyDelay": 0,
+  "config": {
+    "feeAddress": "addr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k",
+    "flatFee": "2000000",
+    "feeBps": 100,
+    "paused": false
+  }
+}

@@ -58,3 +58,9 @@ redeem txhash: _install
 
 clean:
     @rm -rf node_modules dist
+
+# Run one grant's whole life on the configured network (devnet when one is up,
+# else CARDANO_NETWORK): protocol, open, top up, payments, refused attempts,
+# a delayed team change, close. Writes ../deployments/<network>.json.
+lifecycle: _install
+    npx tsx src/lifecycle.ts

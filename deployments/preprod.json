@@ -1,0 +1,93 @@
+{
+  "network": "preprod",
+  "steps": [
+    {
+      "step": "Fund the team lead and the operator for network fees",
+      "tx": "c991f36bd9453b9695b14240edbec0c3ae5b94b7cfb1e3414ba4227fb725984c",
+      "url": "https://preprod.cexplorer.io/tx/c991f36bd9453b9695b14240edbec0c3ae5b94b7cfb1e3414ba4227fb725984c"
+    },
+    {
+      "step": "Operator launches the protocol settings (2 ADA + 1%)",
+      "tx": "8f67aab9e69de50be535df3d79d211ca08986d016814062e5e247e96ab9ce517",
+      "url": "https://preprod.cexplorer.io/tx/8f67aab9e69de50be535df3d79d211ca08986d016814062e5e247e96ab9ce517"
+    },
+    {
+      "step": "Open: team settings, guard registration, wallet seed",
+      "tx": "90f8aedf8d5324b4161b74aff560c78fa5ca41cdf70eee7f5c91441fdda6125a",
+      "url": "https://preprod.cexplorer.io/tx/90f8aedf8d5324b4161b74aff560c78fa5ca41cdf70eee7f5c91441fdda6125a"
+    },
+    {
+      "step": "Open: reference scripts",
+      "tx": "4c072f3307832af5d52ae2d54efed90581a6b7a79d9e41405758158d0252bfeb",
+      "url": "https://preprod.cexplorer.io/tx/4c072f3307832af5d52ae2d54efed90581a6b7a79d9e41405758158d0252bfeb"
+    },
+    {
+      "step": "Open: mint the grant account (fee paid)",
+      "tx": "7997e5a24377155c13643eb87b433ab680bed2c47785791885d4baa015f737bd",
+      "url": "https://preprod.cexplorer.io/tx/7997e5a24377155c13643eb87b433ab680bed2c47785791885d4baa015f737bd"
+    },
+    {
+      "step": "Top up without the protocol fee",
+      "refused": "grant_guard (deposit gate) failed"
+    },
+    {
+      "step": "Top up 10 ADA (fee paid)",
+      "tx": "0412a4ad1850b29836b4dd32e721abd2deac684d623577b3a09ec88f8f738986",
+      "url": "https://preprod.cexplorer.io/tx/0412a4ad1850b29836b4dd32e721abd2deac684d623577b3a09ec88f8f738986"
+    },
+    {
+      "step": "Pay 25 ADA (over the 20 ADA per-payment cap)",
+      "refused": "lovelace_spending_limit failed"
+    },
+    {
+      "step": "Pay 5 ADA to an address not on the payee list",
+      "refused": "full_recipient_allow_list failed"
+    },
+    {
+      "step": "Pay without a team signature",
+      "refused": "smart_wallet failed"
+    },
+    {
+      "step": "Pay 15 ADA to the payee",
+      "tx": "ecc4eb7d49138fe31a8de5e35bdfb8aaddbac2b83002cd6ad8c374c1d0fea50c",
+      "url": "https://preprod.cexplorer.io/tx/ecc4eb7d49138fe31a8de5e35bdfb8aaddbac2b83002cd6ad8c374c1d0fea50c"
+    },
+    {
+      "step": "Pay 16 ADA more this week (over the 30 ADA weekly cap)",
+      "refused": "lovelace_spending_period_limit failed"
+    },
+    {
+      "step": "Pay 15 ADA to the payee (weekly cap reached)",
+      "tx": "2e498ffbef2e69a6a247c4f9adccf18d85410429ab4a91691e7ed72c417d3aee",
+      "url": "https://preprod.cexplorer.io/tx/2e498ffbef2e69a6a247c4f9adccf18d85410429ab4a91691e7ed72c417d3aee"
+    },
+    {
+      "step": "Funder proposes a two-of-two team (300 s delay)",
+      "tx": "180cba243188a8e89074e00802f5a9763a41cda9be411c865e6a291d69a9c1df",
+      "url": "https://preprod.cexplorer.io/tx/180cba243188a8e89074e00802f5a9763a41cda9be411c865e6a291d69a9c1df"
+    },
+    {
+      "step": "Apply the team change before the delay",
+      "refused": "Cannot apply before next_apply (1796987207000, valid from 1796986762000)"
+    },
+    {
+      "step": "Apply the team change after the delay",
+      "tx": "5952727819a09571d945f9049e31a865c6d989bfd3541f67b8c5dd1c82f331ad",
+      "url": "https://preprod.cexplorer.io/tx/5952727819a09571d945f9049e31a865c6d989bfd3541f67b8c5dd1c82f331ad"
+    },
+    {
+      "step": "Close with the refund sent to the team lead",
+      "refused": "grant_guard (admin) failed"
+    },
+    {
+      "step": "Close: everything left returns to the funder",
+      "tx": "20d351d52b67b12845ecda83f449088f8318a872257c0459588a91cf47e4dea0",
+      "url": "https://preprod.cexplorer.io/tx/20d351d52b67b12845ecda83f449088f8318a872257c0459588a91cf47e4dea0"
+    },
+    {
+      "step": "Reclaim the reference-script deposits",
+      "tx": "71a73e62d215a843e2163359d4b31760c75467c3967519ff58206ffc417ef0f4",
+      "url": "https://preprod.cexplorer.io/tx/71a73e62d215a843e2163359d4b31760c75467c3967519ff58206ffc417ef0f4"
+    }
+  ]
+}

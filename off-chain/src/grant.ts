@@ -4,6 +4,7 @@ import {
   type BuiltTx,
   deserializeDatum,
   guard,
+  type IEvaluator,
   type IFetcher,
   mConStr0,
   mConStr1,
@@ -120,6 +121,8 @@ export type GrantDeployment = {
 export type GrantInput = {
   provider: GiftCardProvider;
   network: NetworkInput;
+  /** Overrides the builder's evaluator (see refusal.ts for the attack panel's). */
+  evaluator?: IEvaluator | null;
 };
 
 type Seed = { txHash: string; outputIndex: number };
@@ -302,7 +305,11 @@ export class Grant {
     this.deployment = input.deployment;
     this.networkId = networkIdOf(input.network);
     this.scripts = grantScripts(input.deployment, this.networkId);
-    this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+    this.builder = new TxBuilder({
+      network: input.network,
+      provider: input.provider,
+      ...(input.evaluator !== undefined ? { evaluator: input.evaluator } : {}),
+    });
   }
 
   /**
@@ -362,9 +369,12 @@ export class Grant {
       { payer: input.funder },
     );
     const firstTx = await input.submit(first);
-    const seedUtxo = (await input.provider.fetchAddressUTxOs(holder)).find(
-      (u) => u.input.txHash === firstTx,
-    );
+    let seedUtxo: UTxO | undefined;
+    // A public indexer can serve the tx before its address index catches up.
+    for (let i = 0; i < 30 && !seedUtxo; i++) {
+      seedUtxo = (await input.provider.fetchAddressUTxOs(holder)).find((u) => u.input.txHash === firstTx);
+      if (!seedUtxo) await new Promise((r) => setTimeout(r, 2000));
+    }
     if (!seedUtxo) throw new Error("The wallet seed did not appear at the holder address");
     const walletSeed: Seed = { txHash: seedUtxo.input.txHash, outputIndex: seedUtxo.input.outputIndex };
 

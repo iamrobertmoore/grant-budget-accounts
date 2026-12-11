@@ -91,3 +91,42 @@ The library's Settings contract, unmodified, is live on preprod. The deployment 
 | Settings NFT policy ID | `a8a950893685ff948c6a909cb1ed40b03dd2dbf7d383ac930347a5a7` |
 | Settings NFT name | `settings` (`73657474696e6773`) |
 | Initial state | `pause_protocol = false`, apply delay 0 |
+
+## Grant accounts on preprod
+
+One grant's whole life, every step a real preprod transaction, run by `just -f off-chain/Justfile lifecycle` (log: [`deployments/preprod.json`](deployments/preprod.json)). The refused attempts were built against the live chain and rejected before signing, when the script named refused them.
+
+| Step | Transaction |
+|---|---|
+| Fund the team lead and the operator for network fees | [`c991f36b…25984c`](https://preprod.cexplorer.io/tx/c991f36bd9453b9695b14240edbec0c3ae5b94b7cfb1e3414ba4227fb725984c) |
+| Operator launches the protocol settings (2 ADA + 1%) | [`8f67aab9…9ce517`](https://preprod.cexplorer.io/tx/8f67aab9e69de50be535df3d79d211ca08986d016814062e5e247e96ab9ce517) |
+| Open: team settings, guard registration, wallet seed | [`90f8aedf…a6125a`](https://preprod.cexplorer.io/tx/90f8aedf8d5324b4161b74aff560c78fa5ca41cdf70eee7f5c91441fdda6125a) |
+| Open: reference scripts | [`4c072f33…52bfeb`](https://preprod.cexplorer.io/tx/4c072f3307832af5d52ae2d54efed90581a6b7a79d9e41405758158d0252bfeb) |
+| Open: mint the grant account (fee paid) | [`7997e5a2…f737bd`](https://preprod.cexplorer.io/tx/7997e5a24377155c13643eb87b433ab680bed2c47785791885d4baa015f737bd) |
+| Top up without the protocol fee | refused: `grant_guard (deposit gate) failed` |
+| Top up 10 ADA (fee paid) | [`0412a4ad…738986`](https://preprod.cexplorer.io/tx/0412a4ad1850b29836b4dd32e721abd2deac684d623577b3a09ec88f8f738986) |
+| Pay 25 ADA (over the 20 ADA per-payment cap) | refused: `lovelace_spending_limit failed` |
+| Pay 5 ADA to an address not on the payee list | refused: `full_recipient_allow_list failed` |
+| Pay without a team signature | refused: `smart_wallet failed` |
+| Pay 15 ADA to the payee | [`ecc4eb7d…fea50c`](https://preprod.cexplorer.io/tx/ecc4eb7d49138fe31a8de5e35bdfb8aaddbac2b83002cd6ad8c374c1d0fea50c) |
+| Pay 16 ADA more this week (over the 30 ADA weekly cap) | refused: `lovelace_spending_period_limit failed` |
+| Pay 15 ADA to the payee (weekly cap reached) | [`2e498ffb…7d3aee`](https://preprod.cexplorer.io/tx/2e498ffbef2e69a6a247c4f9adccf18d85410429ab4a91691e7ed72c417d3aee) |
+| Funder proposes a two-of-two team (300 s delay) | [`180cba24…a9c1df`](https://preprod.cexplorer.io/tx/180cba243188a8e89074e00802f5a9763a41cda9be411c865e6a291d69a9c1df) |
+| Apply the team change before the delay | refused by the library before building: the apply time is not reached (the Settings script enforces the same) |
+| Apply the team change after the delay | [`59527278…f331ad`](https://preprod.cexplorer.io/tx/5952727819a09571d945f9049e31a865c6d989bfd3541f67b8c5dd1c82f331ad) |
+| Close with the refund sent to the team lead | refused: `grant_guard (admin) failed` |
+| Close: everything left returns to the funder | [`20d351d5…e4dea0`](https://preprod.cexplorer.io/tx/20d351d52b67b12845ecda83f449088f8318a872257c0459588a91cf47e4dea0) |
+| Reclaim the reference-script deposits | [`71a73e62…7ef0f4`](https://preprod.cexplorer.io/tx/71a73e62d215a843e2163359d4b31760c75467c3967519ff58206ffc417ef0f4) |
+
+Scripts and policies. Library scripts are unmodified (contracts-library v0.2.0); `grant_guard` is ours. Every grant gets its own instances, parameterised by its seeds and rules; these are the lifecycle grant's.
+
+| Item | Value |
+|---|---|
+| Protocol Settings address (fees, pause) | [`addr_test1wq5s7ll6hyp0fvplj0jc2r73yd9nf4cy4gphecn38897hesrrgtq8`](https://preprod.cexplorer.io/address/addr_test1wq5s7ll6hyp0fvplj0jc2r73yd9nf4cy4gphecn38897hesrrgtq8) |
+| Protocol Settings NFT policy | `290f7ffab902f4b03f93e5850fd1234b34d704aa037ce27139cbebe6` |
+| Fee terms | 2 ADA per grant + 1% of every lovelace paid in, to the operator ([`off-chain/grant-protocol.json`](off-chain/grant-protocol.json)) |
+| Grant account (smart wallet) address | [`addr_test1wzgwjqqu22zngut7qxp4r8x80n353c6mu6pp2dd0mnn2chs3u4hhg`](https://preprod.cexplorer.io/address/addr_test1wzgwjqqu22zngut7qxp4r8x80n353c6mu6pp2dd0mnn2chs3u4hhg) |
+| Grant NFT policy (`GRANT`) | `90e9001c528534717e0183519cc77ce348e35be6821535afdce6ac5e` |
+| Team Settings address | [`addr_test1wq83z3kt3kc0t2vg7zsm8f5tmsfc5v0us6fg3lm2y5knepgqxara7`](https://preprod.cexplorer.io/address/addr_test1wq83z3kt3kc0t2vg7zsm8f5tmsfc5v0us6fg3lm2y5knepgqxara7) |
+| Team Settings NFT policy | `0f1146cb8db0f5a988f0a1b3a68bdc138a31fc869288ff6a252d3c85` |
+| `grant_guard` admin (withdraw script hash) | `bc56e860765611598f58a135e88583a076ef97dbc8919d280a33efb3` |
