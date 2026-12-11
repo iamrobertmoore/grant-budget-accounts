@@ -22,9 +22,12 @@ import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
 
-// Demeter's Blockfrost-compatible API, authenticated by the key in the hostname.
+// Demeter's Blockfrost-compatible API. Older ports carry the key in the
+// hostname; newer ones give an endpoint (DEMETER_URL, e.g.
+// https://cardano-preprod.blockfrost-m1.dmtr.host) and take the key in a header.
 const demeterUrl = (network: Network, apiKey: string) =>
   `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+const demeterEndpoint = (url: string) => `${url.replace(/\/+$/, "").replace(/\/api\/v0$/, "")}/api/v0`;
 
 // Koios names its public instances by subdomain; mainnet is "api".
 const KOIOS_NETWORKS = { preview: "preview", preprod: "preprod", mainnet: "api" } as const;
@@ -43,7 +46,7 @@ export type ChainProvider = BlockfrostProvider | YaciProvider | KoiosProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string }
+  | { kind: "blockfrost"; url: string; apiKey?: string }
   | { kind: "blockfrost-key"; projectId: string }
   | { kind: "koios"; network: (typeof KOIOS_NETWORKS)[Network]; token?: string };
 
@@ -93,7 +96,9 @@ export function loadEnv(
     const adminUrl = key("YACI_ADMIN_URL");
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else if (key("DEMETER_API_KEY")) {
-    provider = { kind: "blockfrost", url: demeterUrl(net, key("DEMETER_API_KEY")) };
+    provider = key("DEMETER_URL")
+      ? { kind: "blockfrost", url: demeterEndpoint(key("DEMETER_URL")), apiKey: key("DEMETER_API_KEY") }
+      : { kind: "blockfrost", url: demeterUrl(net, key("DEMETER_API_KEY")) };
   } else if (key("BLOCKFROST_API_KEY")) {
     provider = { kind: "blockfrost-key", projectId: key("BLOCKFROST_API_KEY") };
   } else {
@@ -133,9 +138,16 @@ export function createProvider(config: ProviderConfig): ChainProvider {
   }
   // A project id selects Blockfrost itself; a URL selects Mesh's
   // custom-endpoint mode (Demeter).
-  return config.kind === "blockfrost-key"
-    ? new BlockfrostProvider(config.projectId)
-    : new BlockfrostProvider(config.url);
+  if (config.kind === "blockfrost-key") return new BlockfrostProvider(config.projectId);
+  const provider = new BlockfrostProvider(config.url);
+  if (config.apiKey) {
+    // Mesh's custom-endpoint mode sends no key; Demeter's newer ports take it
+    // as a Blockfrost project_id header.
+    const http = (provider as unknown as { _axiosInstance?: { defaults: { headers: { common: Record<string, string> } } } })._axiosInstance;
+    if (!http) throw new Error("This Mesh version hides its HTTP client: cannot send the Demeter key");
+    http.defaults.headers.common.project_id = config.apiKey;
+  }
+  return provider;
 }
 
 /**

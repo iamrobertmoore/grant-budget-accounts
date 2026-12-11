@@ -11,6 +11,7 @@ const KEYS = [
   "INDEXER_URL",
   "YACI_ADMIN_URL",
   "DEMETER_API_KEY",
+  "DEMETER_URL",
   "BLOCKFROST_API_KEY",
   "KOIOS_API_KEY",
 ];
@@ -67,6 +68,17 @@ describe("chain provider selection", () => {
       kind: "blockfrost",
       url: "https://dmtr.cardano-preprod.blockfrost-m1.demeter.run/api/v0",
     });
+  });
+
+  it("takes a Demeter endpoint with the key in a header", () => {
+    process.env.DEMETER_API_KEY = "dmtr";
+    process.env.DEMETER_URL = "https://cardano-preprod.blockfrost-m1.dmtr.host/";
+    expect(provider()).toEqual({
+      kind: "blockfrost",
+      url: "https://cardano-preprod.blockfrost-m1.dmtr.host/api/v0",
+      apiKey: "dmtr",
+    });
+    expect(createProvider(provider())).toBeInstanceOf(BlockfrostProvider);
   });
 
   it("lets a local devnet win over every key", () => {
