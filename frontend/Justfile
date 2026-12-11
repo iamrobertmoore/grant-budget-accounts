@@ -1,0 +1,22 @@
+# Frontend component (Vite + TypeScript): the grant dApp. Uses the off-chain
+# package's browser entry, so it builds that first. Reads published grants
+# from ../deployments. Chain access: keyless Koios by default (see .env.example).
+# Part of grant-budget-accounts
+
+_install:
+    @just -f ../off-chain/Justfile build
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Production build into dist/ (what Vercel serves).
+build: _install
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+# Local dev server on http://localhost:5173.
+dev: _install
+    @npm run --silent dev
+
+clean:
+    rm -rf dist node_modules

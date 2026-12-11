@@ -1,0 +1,270 @@
+import type { GrantEvent } from "grant-budget-accounts-off-chain/browser";
+
+import { explorer } from "../chain";
+import { type GrantState, loadGrant, publishedTeamKey } from "../data";
+import { append, clear, h } from "../dom";
+import { ada, day, duration, short } from "../format";
+import { stamp } from "../stamp";
+import { connected } from "../wallet";
+
+// The public audit page: no wallet, every figure read from the chain.
+
+const SCRIPT_RIM: Record<string, string> = {
+  lovelace_spending_limit: "per-payment cap",
+  lovelace_spending_period_limit: "weekly cap",
+  full_recipient_allow_list: "payee list",
+  grant_guard: "grant guard",
+};
+
+export function payeeName(s: GrantState, address: string): string {
+  const showcase = publishedTeamKey(s.mintTx);
+  if (showcase?.contractorAddress === address) return "Contractor";
+  if (showcase?.teamAddress === address) return "Team (public key)";
+  if (address === s.grant.deployment.refundAddress) return "Funder";
+  return "";
+}
+
+/** A scale with ticks, a fill, the cap and optional refused-attempt marks. */
+function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; cap?: bigint; attempts?: bigint[] } = {}) {
+  const pct = (v: bigint) => (max > 0n ? Math.min(100, Number((v * 10000n) / max) / 100) : 0);
+  const full = opts.cap !== undefined && value >= opts.cap;
+  return h(
+    "div",
+    { class: "scale", role: "presentation" },
+    h(
+      "div",
+      { class: "track" },
+      h("div", {
+        class: `fill${opts.ink === "funder" ? " funder" : ""}${full ? " full" : ""}`,
+        style: `width:${pct(value)}%`,
+      }),
+    ),
+    [1, 2, 3].map((q) => h("div", { class: "tick", style: `left:${q * 25}%` })),
+    opts.cap !== undefined ? h("div", { class: "tick cap", style: `left:${pct(opts.cap)}%` }) : null,
+    (opts.attempts ?? []).map((a) => h("div", { class: "attempt", style: `left:${pct(a)}%`, title: `Refused: ${ada(a)}` })),
+  );
+}
+
+function meters(s: GrantState) {
+  const r = s.grant.deployment.rules;
+  const periodCap = BigInt(r.periodCap);
+  const perCap = BigInt(r.perPaymentCap);
+  const weekSpent = s.period.current ? s.period.spent : 0n;
+  const periodLabel = duration(r.periodMs) === "7 days" ? "This week" : `This period (${duration(r.periodMs)})`;
+  return h(
+    "section",
+    { class: "sheet sheet-pad meters", "aria-label": "Budget" },
+    h(
+      "div",
+      { class: "meter" },
+      h(
+        "div",
+        { class: "meter-top" },
+        h("span", { class: "meter-label" }, s.open ? "Left in the grant" : "Closed: refunded to the funder"),
+        h("span", { class: "meter-figure" }, ada(s.balance), h("small", {}, `of ${ada(s.funded)} funded`)),
+      ),
+      scale(s.balance, s.funded > 0n ? s.funded : 1n, { ink: "funder" }),
+      h("p", { class: "meter-note" }, `${ada(s.paid)} paid out in ${s.events.filter((e) => e.kind === "paid").length} payments.`),
+    ),
+    h(
+      "div",
+      { class: "meter" },
+      h(
+        "div",
+        { class: "meter-top" },
+        h("span", { class: "meter-label" }, periodLabel),
+        h("span", { class: "meter-figure" }, ada(weekSpent), h("small", {}, `of ${ada(periodCap)} allowed`)),
+      ),
+      scale(weekSpent, periodCap, { cap: periodCap }),
+      h(
+        "p",
+        { class: "meter-note" },
+        s.period.current
+          ? `${ada(periodCap - weekSpent)} can still go out before ${new Date(s.period.end).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`
+          : `Nothing paid this period yet. The cap resets every ${duration(r.periodMs)}.`,
+      ),
+    ),
+    h(
+      "div",
+      { class: "meter" },
+      h(
+        "div",
+        { class: "meter-top" },
+        h("span", { class: "meter-label" }, "One payment"),
+        h("span", { class: "meter-figure" }, "under ", ada(perCap), h("small", {}, `largest so far ${ada(s.largestPaid)}`)),
+      ),
+      scale(s.largestPaid, perCap + perCap / 2n, { cap: perCap }),
+      h("p", { class: "meter-note" }, "Any single payment of the cap or more is refused, whoever signs it."),
+    ),
+  );
+}
+
+function rules(s: GrantState) {
+  const d = s.grant.deployment;
+  const team = s.team;
+  return h(
+    "aside",
+    { class: "sheet sheet-pad rules", "aria-label": "Rules" },
+    h("h2", { style: "margin-bottom:16px" }, "The rules"),
+    h(
+      "dl",
+      {},
+      h("div", {}, h("dt", {}, "Money can only go to"),
+        h("dd", {}, h("ul", {}, d.rules.payees.map((p) =>
+          h("li", {}, payeeName(s, p) ? h("strong", {}, `${payeeName(s, p)} `) : null, h("a", { class: "addr", href: explorer.address(p), target: "_blank", rel: "noopener" }, short(p, 14, 8))),
+        )))),
+      h("div", {}, h("dt", {}, "Who can pay"),
+        h("dd", {}, team.members.length
+          ? `${team.threshold} of ${team.members.length} team key${team.members.length > 1 ? "s" : ""} must sign`
+          : "No team: the grant is closed"),
+        team.members.length ? h("dd", {}, h("ul", {}, team.members.map((m) => h("li", { class: "addr" }, short(m, 12, 8))))) : null),
+      s.pending
+        ? h("div", {}, h("dt", {}, "Team change waiting"),
+            h("dd", { class: "pending" }, `${s.pending.threshold} of ${s.pending.members.length} keys, from ${new Date(s.pending.applyAfter).toLocaleString("en-GB")}`))
+        : null,
+      h("div", {}, h("dt", {}, "Changing the team"), h("dd", {}, `Only the funder can, and only ${duration(d.applyDelay)} after announcing it on chain.`)),
+      h("div", {}, h("dt", {}, "Closing"), h("dd", {}, "Only the funder, and everything left goes back to ",
+        h("a", { class: "addr", href: explorer.address(d.refundAddress), target: "_blank", rel: "noopener" }, short(d.refundAddress, 12, 8)), ".")),
+      h("div", {}, h("dt", {}, "Protocol fee"), h("dd", {}, `${ada(s.fee.flat)} to open, plus ${s.fee.bps / 100}% of money paid in.`)),
+    ),
+  );
+}
+
+type Entry = { ink: "allowed" | "refused" | "funder"; word: string; rim: string; what: Node | string; detail?: string; amount?: bigint; cap?: bigint; tx: string; time: number };
+
+function entries(s: GrantState): Entry[] {
+  const perCap = BigInt(s.grant.deployment.rules.perPaymentCap);
+  const refusal = new Map(s.refusals.map((r) => [r.tx, r]));
+  return s.events.map((e: GrantEvent): Entry => {
+    switch (e.kind) {
+      case "opened":
+        return { ink: "funder", word: "Opened", rim: "by the funder", what: "Grant opened and funded", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
+      case "topped-up":
+        return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
+      case "paid": {
+        const who = payeeName(s, e.to);
+        return { ink: "allowed", word: "Paid", rim: "3 rules passed", what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, cap: perCap, tx: e.tx, time: e.time };
+      }
+      case "refused": {
+        const r = refusal.get(e.tx);
+        return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: "Landed invalid: the attacker lost collateral, the grant lost nothing", tx: e.tx, time: e.time };
+      }
+      case "team-proposed":
+        return { ink: "funder", word: "Notice", rim: "team change", what: "Funder announced a team change", detail: "It can apply only after the delay", tx: e.tx, time: e.time };
+      case "team-applied":
+        return { ink: "funder", word: "Changed", rim: "team change", what: "Team change applied", tx: e.tx, time: e.time };
+      case "closed":
+        return { ink: "funder", word: "Closed", rim: "by the funder", what: "Closed, remainder refunded", detail: short(e.to, 14, 8), amount: e.refunded, tx: e.tx, time: e.time };
+    }
+  });
+}
+
+/** The showcase's published threat model: what the public team key can and cannot do. */
+function threatModel(s: GrantState) {
+  const r = s.grant.deployment.rules;
+  const li = (strong: string, rest: string) => h("li", {}, h("strong", {}, strong), ` ${rest}`);
+  return h("section", { class: "sheet sheet-pad threat section-gap", "aria-label": "Threat model" },
+    h("h2", { style: "margin-bottom:6px" }, "What the published key can and cannot do"),
+    h("p", { class: "muted", style: "margin-bottom:20px;max-width:70ch" }, "The team key below is public on purpose. Holding it makes you the team. Everything it cannot do is enforced by the scripts on chain, not by this page."),
+    h("div", { class: "two" },
+      h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Can"),
+        h("ul", { class: "plain" },
+          li("Pay inside the rules:", `under ${ada(BigInt(r.perPaymentCap))} a payment, ${ada(BigInt(r.periodCap))} a week, to the two listed payees. One payee is the key's own address, so up to ${ada(BigInt(r.periodCap))} a week can be taken this way. That is the rule working, and it shows as PAID.`),
+          li("Spend the key's own ADA,", "which pays fees and collateral. If someone drains it, the attack buttons stop until it is topped up; the grant is untouched."))),
+      h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Cannot"),
+        h("ul", { class: "plain" },
+          li("Pay the cap or more at once.", "lovelace_spending_limit refuses it."),
+          li("Pay anyone else.", "full_recipient_allow_list checks every output, change included."),
+          li("Go past the weekly cap.", "lovelace_spending_period_limit keeps the week's running total in the datum."),
+          li("Change the team, the rules or close the grant.", `Only the funder's key can. A team change waits ${duration(s.grant.deployment.applyDelay)} on chain first.`),
+          li("Redirect the refund.", "grant_guard sends everything left to the funder's address at close.")))),
+    h("h3", { style: "margin:20px 0 8px" }, "Honest limits"),
+    h("ul", { class: "plain" },
+      li("Weeks are fixed windows.", `Up to ${ada(2n * BigInt(r.periodCap))} can move in a short time across the boundary between two weeks.`),
+      li("The funder can always close", "and take back what is left. That is the point of a grant the funder controls."),
+      li("Unaudited.", "This runs on the preprod test network with test ADA. The contracts library it builds on is pre-release.")),
+  );
+}
+
+function ledger(s: GrantState) {
+  const rows = entries(s).reverse();
+  return h(
+    "section",
+    { class: "ledger", "aria-label": "Ledger" },
+    h("div", { class: "ledger-head" },
+      h("h2", {}, "Every movement, newest first"),
+      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. Each links to its transaction.`)),
+    h("div", { class: "sheet" },
+      h("table", { class: "entries" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Stamp"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),
+        h("tbody", {}, rows.map((r) =>
+          h("tr", { class: r.ink === "refused" ? "refused" : "" },
+            h("td", { class: "stamp-cell" }, stamp({ ink: r.ink, word: r.word, rim: r.rim, date: day(r.time), seed: r.tx })),
+            h("td", { class: "what" }, h("strong", {}, r.what), r.detail ? h("span", { class: "muted small" }, r.detail) : null),
+            h("td", { class: "num" },
+              r.amount !== undefined ? h("span", { style: "font-weight:600" }, ada(r.amount)) : h("span", { class: "muted" }, "nothing moved"),
+              r.cap ? h("div", { class: "ramp", title: `Against the ${ada(r.cap)} cap` }, h("i", { style: `width:${Math.min(100, Number((r.amount! * 100n) / r.cap))}%` }), h("b", { style: "left:100%" })) : null),
+            h("td", { class: "num" }, h("a", { class: "mono", href: explorer.tx(r.tx), target: "_blank", rel: "noopener" }, short(r.tx, 8, 4))),
+          ),
+        )),
+      ),
+    ),
+  );
+}
+
+export async function auditView(root: HTMLElement, mintTx: string): Promise<void> {
+  clear(root).append(h("p", { class: "skeleton", role: "status" }, "Reading the grant from the chain…"));
+  let s: GrantState;
+  try {
+    s = await loadGrant(mintTx);
+  } catch (e) {
+    clear(root).append(
+      h("div", { class: "notice error", role: "alert" },
+        h("strong", {}, "This grant could not be read. "),
+        `${String((e as Error).message ?? e).replace(/\.?$/, ".")}`,
+        " Check the transaction hash, or try again in a minute if the chain service is busy."),
+    );
+    return;
+  }
+  const showcase = publishedTeamKey(mintTx);
+  const me = connected();
+  const isFunder = me?.keyHash === s.grant.deployment.funderKeyHash;
+  const isTeam = me ? s.team.members.includes(me.keyHash) : false;
+  const refusedCount = s.events.filter((e) => e.kind === "refused").length;
+  const lastRefusal = [...s.events].reverse().find((e) => e.kind === "refused");
+  const lastNamed = lastRefusal ? s.refusals.find((r) => r.tx === lastRefusal.tx) : undefined;
+  const hero = lastRefusal
+    ? h("figure", { class: "hero-stamp", style: "margin:0" },
+        stamp({ ink: "refused", word: "Refused", rim: lastNamed ? (SCRIPT_RIM[lastNamed.script] ?? lastNamed.script) : "the rules", date: day(lastRefusal.time), seed: lastRefusal.tx, land: true }),
+        h("figcaption", {},
+          h("p", {}, lastNamed ? `Latest attempt: ${lastNamed.attempt}.` : "Latest attempt refused."),
+          h("p", {}, lastNamed ? `${lastNamed.script} said no. ` : "", "The grant lost nothing."),
+          h("a", { href: explorer.tx(lastRefusal.tx), target: "_blank", rel: "noopener" }, "See the invalid transaction")))
+    : null;
+  if (hero) hero.querySelector("svg")?.classList.add("hero");
+  append(clear(root), [
+    h("div", { class: "head-grid" },
+    h("header", { class: "grant-head" },
+      h("h1", {}, showcase ? "A grant anyone can try to take" : "Grant account"),
+      h("div", { class: "meta" },
+        h("span", {}, "Opened in ", h("a", { class: "mono", href: explorer.tx(mintTx), target: "_blank", rel: "noopener" }, short(mintTx, 10, 6))),
+        h("span", {}, "Funder ", h("span", { class: "addr" }, short(s.grant.deployment.funderKeyHash, 8, 6))),
+        h("span", {}, refusedCount ? `${refusedCount} attempts refused on chain` : "No refused attempts yet"),
+      ),
+      showcase
+        ? h("p", { class: "muted", style: "max-width:68ch" }, "Its team key is published, so anyone can sign as the team. The money still only moves inside the rules below. Try it: each attempt is a real preprod transaction.")
+        : null,
+      h("div", { class: "grant-actions" },
+        s.open && (showcase || isTeam) ? h("a", { class: showcase ? "btn" : "btn secondary", href: `#/g/${mintTx}/pay` }, showcase ? "Try to take it" : "Pay from the grant") : null,
+        s.open && isFunder ? h("a", { class: "btn secondary", href: `#/g/${mintTx}/manage` }, "Manage as funder") : null,
+        h("button", { class: "btn secondary", type: "button", onclick: (ev: Event) => {
+          void navigator.clipboard.writeText(location.href);
+          (ev.currentTarget as HTMLButtonElement).textContent = "Link copied";
+        } }, "Copy audit link"),
+      ),
+    ),
+    hero ?? h("span", {})),
+    h("div", { class: "audit-grid" }, h("div", { class: "main-col" }, meters(s), ledger(s)), rules(s)),
+    showcase ? threatModel(s) : null,
+  ]);
+}

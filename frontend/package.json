@@ -1,0 +1,21 @@
+{
+  "name": "grant-budget-accounts-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && cp vercel.json dist/",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vite-plugin-node-polyfills": "0.28.0",
+    "vitest": "2.1.9"
+  },
+  "dependencies": {
+    "grant-budget-accounts-off-chain": "file:../off-chain"
+  }
+}

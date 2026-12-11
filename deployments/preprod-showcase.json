@@ -1,0 +1,34 @@
+{
+  "teamSigningKey": "58203fb9691adc73c4969a1901006617f9cdcd072c7324de065eccbf6884f0e00915",
+  "network": "preprod",
+  "teamAddress": "addr_test1qprd7qwhhe8zdfc9rwhrqs4vxh7tttu96ydj308t97jzg04g500utfac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnscw9l8d",
+  "teamKeyHash": "46df01d7be4e26a7051bae3042ac35fcb5af85d11b28bceb2fa4243e",
+  "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
+  "mintTx": "a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7",
+  "openTxs": [
+    "d7f61cbf315ea1ceff98f6a3302abafd4ca3ad521df3e80cdc87c132b770aea7",
+    "1090a48de33ea986fa8e0dc496ecece111d0031186ff146fe624df9478b26615",
+    "a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7"
+  ],
+  "payments": [
+    "513c2d6706898a9b40cb6a6972790c0c54663851bef9e46cc6b283c433915be7",
+    "bd0b21c25c02d7f4ae8d4696cc468054b2ebcee442c6df3f36acd96f9f3ce31b"
+  ],
+  "refused": [
+    {
+      "attempt": "25 ADA in one payment (cap 20 ADA)",
+      "script": "lovelace_spending_limit",
+      "tx": "eeaa248ecdc29c099ee9cd807d15947c8b4ad852c936980098f02066194d1855"
+    },
+    {
+      "attempt": "5 ADA to an address not on the payee list",
+      "script": "full_recipient_allow_list",
+      "tx": "b757f91d7b68fe41c7976985658823e5f3062a39ab1cb1bdd7ad661c3392359e"
+    },
+    {
+      "attempt": "15 ADA more this week (30 of 40 ADA spent)",
+      "script": "lovelace_spending_period_limit",
+      "tx": "f42415a09e4fe7943ac725d3911599ee7e74b2ce2fd6f7c4126c7614f754d690"
+    }
+  ]
+}

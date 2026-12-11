@@ -82,12 +82,19 @@ type UtxoWallet = {
  * invalid transaction its collateral is gone, but an indexer may still list
  * it for a while; pass the collateral you have spent to keep later builds off it.
  */
-export function excluding<W extends UtxoWallet>(wallet: W, spent: Set<string>): W {
+export function excluding<W extends UtxoWallet>(
+  wallet: W,
+  spent: Set<string>,
+  /** Read the UTxOs fresh (a MeshWallet caches its own for 10 s). */
+  fetchUtxos?: () => Promise<{ input: { txHash: string; outputIndex: number } }[]>,
+): W {
   return new Proxy(wallet, {
     get(target, prop, receiver) {
       if (prop === "getUtxos") {
         return async () =>
-          (await target.getUtxos()).filter((u) => !spent.has(`${u.input.txHash}#${u.input.outputIndex}`));
+          (await (fetchUtxos ?? (() => target.getUtxos()))()).filter(
+            (u) => !spent.has(`${u.input.txHash}#${u.input.outputIndex}`),
+          );
       }
       const v = Reflect.get(target, prop, receiver);
       return typeof v === "function" ? v.bind(target) : v;

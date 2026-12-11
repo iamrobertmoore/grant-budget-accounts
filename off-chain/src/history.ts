@@ -158,7 +158,8 @@ export function koiosReader(network: string, token?: string, baseUrl?: string): 
     },
     async tx(hash) {
       const t = (await info(hash)) as {
-        block_time: number;
+        block_time?: number;
+        tx_timestamp?: number;
         block_height: number;
         tx_block_index?: number;
         valid_contract?: boolean;
@@ -167,7 +168,7 @@ export function koiosReader(network: string, token?: string, baseUrl?: string): 
       };
       return {
         hash,
-        time: Number(t.block_time),
+        time: Number(t.tx_timestamp ?? t.block_time ?? 0),
         block: Number(t.block_height),
         index: Number(t.tx_block_index ?? 0),
         valid: t.valid_contract !== false,
@@ -212,13 +213,21 @@ export async function grantHistory(
     reader.addressTxs(where.teamAddress),
   ]);
   const hashes = [...new Set([...walletTxs, ...teamTxs, ...refused])];
-  const txs = (await Promise.all(hashes.map((h) => reader.tx(h)))).sort((a, b) => a.block - b.block || a.index - b.index);
+  const refusedSet = new Set(refused);
+  // An indexer can list a transaction before it can describe it (just
+  // submitted, or still being indexed): leave it for the next read.
+  const read = await Promise.all(hashes.map((h) => reader.tx(h).catch(() => null)));
+  const txs = read.filter((t): t is TxView => t !== null).sort((a, b) => a.block - b.block || a.index - b.index);
   const events: GrantEvent[] = [];
   const isAccount = (s: TxSide) => s.address === where.walletAddress && s.units.includes(where.walletUnit);
   const isTeam = (s: TxSide) => s.address === where.teamAddress && s.units.includes(where.teamUnit);
   for (const t of txs) {
     const base = { tx: t.hash, time: t.time };
-    if (!t.valid) {
+    // Koios reports no validity flag; an invalid transaction there shows only
+    // its collateral. A hash the caller names as refused that moved nothing
+    // of the grant's is that refusal.
+    const named = refusedSet.has(t.hash) && !t.inputs.some(isAccount) && !t.outputs.some(isAccount);
+    if (!t.valid || named) {
       events.push({ kind: "refused", ...base });
       continue;
     }

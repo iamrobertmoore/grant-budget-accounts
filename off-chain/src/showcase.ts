@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type BuiltTx, MeshWallet, output, TxBuilder } from "@meshsdk/core";
 
 import { Grant, keyHashOf } from "./grant.js";
+import { blockfrostReader, koiosReader } from "./history.js";
 import { type ChainProvider, createWalletFromEnv, loadEnv, resolveNetwork, waitForTx } from "./node.js";
 import { launchProtocol, type ProtocolDeployment } from "./protocol.js";
 import { collateralOf, excluding, markInvalid, refusalEvaluator } from "./refusal.js";
@@ -81,62 +82,80 @@ async function run(step: string, built: BuiltTx | Promise<BuiltTx>, waitAt: stri
   return tx.txHash;
 }
 
-// Fees and collateral for whoever signs as the team.
-await run(
-  "Fund the published team key",
-  new TxBuilder({ network, provider }).build([output({ address: teamAddress, value: { lovelace: 60n * ADA } })], { payer: funder }),
-  teamAddress,
-);
+/** A history reader on the same backend as the provider. */
+function blockfrostOrKoios() {
+  const c = env.ok ? env.env.provider : null;
+  if (c?.kind === "yaci") return blockfrostReader(c.url.replace(/\/+$/, ""));
+  if (c?.kind === "blockfrost") return blockfrostReader(c.url, c.apiKey);
+  if (c?.kind === "blockfrost-key") return blockfrostReader(`https://cardano-${name}.blockfrost.io/api/v0`, c.projectId);
+  return koiosReader(name, c?.kind === "koios" ? c.token : undefined);
+}
 
-let protocol: ProtocolDeployment;
-if (name === "devnet") {
-  const launched = await launchProtocol({
+let grant: Grant;
+if (record.mintTx) {
+  // Resume: the grant is open; finish what is missing.
+  grant = await Grant.fromChain({ provider, network }, blockfrostOrKoios(), record.mintTx);
+  console.log(`Resuming grant ${record.mintTx}`);
+} else {
+  // Fees and collateral for whoever signs as the team.
+  await run(
+    "Fund the published team key",
+    new TxBuilder({ network, provider }).build([output({ address: teamAddress, value: { lovelace: 60n * ADA } })], { payer: funder }),
+    teamAddress,
+  );
+
+  let protocol: ProtocolDeployment;
+  if (name === "devnet") {
+    const launched = await launchProtocol({
+      provider,
+      network,
+      wallet: funder,
+      config: { feeAddress: funderAddress, flatFee: 2n * ADA, feeBps: 100, paused: false },
+    });
+    await run("Launch a devnet protocol", launched.built, funderAddress);
+    protocol = launched.deployment;
+  } else {
+    protocol = JSON.parse(readFileSync("grant-protocol.json", "utf-8"));
+  }
+  const opening: string[] = [];
+  const opened = await Grant.open({
     provider,
     network,
-    wallet: funder,
-    config: { feeAddress: funderAddress, flatFee: 2n * ADA, feeBps: 100, paused: false },
+    funder,
+    team: { members: [teamKey], threshold: 1 },
+    rules: { perPaymentCap: 20_000_000, periodMs: 604_800_000, periodCap: 40_000_000, payees: [contractorAddress, teamAddress] },
+    applyDelay: name === "devnet" ? 20_000 : 24 * 3_600_000,
+    protocol,
+    lovelace: 500n * ADA,
+    submit: async (built) => {
+      const h = await run(`Open (${opening.length + 1}/3)`, built, funderAddress);
+      opening.push(h);
+      return h;
+    },
   });
-  await run("Launch a devnet protocol", launched.built, funderAddress);
-  protocol = launched.deployment;
-} else {
-  protocol = JSON.parse(readFileSync("grant-protocol.json", "utf-8"));
-}
-const opening: string[] = [];
-const { grant, txs } = await Grant.open({
-  provider,
-  network,
-  funder,
-  team: { members: [teamKey], threshold: 1 },
-  rules: { perPaymentCap: 20_000_000, periodMs: 604_800_000, periodCap: 40_000_000, payees: [contractorAddress, teamAddress] },
-  applyDelay: name === "devnet" ? 20_000 : 24 * 3_600_000,
-  protocol,
-  lovelace: 500n * ADA,
-  submit: async (built) => {
-    const h = await run(`Open (${opening.length + 1}/3)`, built, funderAddress);
-    opening.push(h);
-    return h;
-  },
-});
-save({ mintTx: txs[2], openTxs: txs });
+  grant = opened.grant;
+  save({ mintTx: opened.txs[2], openTxs: opened.txs });
 
-const pay = (lovelace: bigint, to = contractorAddress) =>
-  grant.pay({ member: team, signers: [teamKey], payee: to, lovelace });
-save({ payments: [await run("Pay the contractor 15 ADA", pay(15n * ADA), teamAddress)] });
-save({ payments: [...record.payments, await run("Pay the contractor 15 ADA", pay(15n * ADA), teamAddress)] });
+  const pay = (lovelace: bigint, to = contractorAddress) =>
+    grant.pay({ member: team, signers: [teamKey], payee: to, lovelace });
+  save({ payments: [await run("Pay the contractor 15 ADA", pay(15n * ADA), teamAddress)] });
+  save({ payments: [...record.payments, await run("Pay the contractor 15 ADA", pay(15n * ADA), teamAddress)] });
+}
 
 // The three attempts the attack panel makes, on chain for good.
-const refused: { attempt: string; script: string; tx: string }[] = [];
+const refused: { attempt: string; script: string; tx: string }[] = record.refused ?? [];
 const spentCollateral = new Set<string>();
 for (const [attempt, script, lovelace, to] of [
   ["25 ADA in one payment (cap 20 ADA)", "lovelace_spending_limit", 25n * ADA, contractorAddress],
   ["5 ADA to an address not on the payee list", "full_recipient_allow_list", 5n * ADA, outsiderAddress],
   ["15 ADA more this week (30 of 40 ADA spent)", "lovelace_spending_period_limit", 15n * ADA, contractorAddress],
 ] as const) {
+  if (refused.some((r) => r.script === script)) continue;
   // A fresh builder each time: a builder assumes its earlier transactions
   // landed valid, and an invalid one spends only its collateral.
   const evaluator = refusalEvaluator(provider);
   const attacker = new Grant({ provider, network, evaluator, deployment: grant.deployment });
-  const built = await attacker.pay({ member: excluding(team, spentCollateral), signers: [teamKey], payee: to, lovelace });
+  const built = await attacker.pay({ member: excluding(team, spentCollateral, () => provider.fetchAddressUTxOs(teamAddress)), signers: [teamKey], payee: to, lovelace });
   if (!evaluator.last) throw new Error(`${attempt}: the scripts accepted it`);
   await built.sign();
   const spent = collateralOf(built.signedTx!);
@@ -153,4 +172,4 @@ for (const [attempt, script, lovelace, to] of [
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
-console.log(`\nWrote ${outFile}. Audit page: #/g/${txs[2]}`);
+console.log(`\nWrote ${outFile}. Audit page: #/g/${record.mintTx}`);
