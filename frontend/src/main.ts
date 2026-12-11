@@ -19,8 +19,8 @@ const mark = () => {
   svg.setAttribute("aria-hidden", "true");
   // An account with its rule line: a rounded vault square, a ruled floor, a tick.
   svg.innerHTML = `<rect x="1" y="1" width="26" height="26" rx="7" fill="currentColor"/>
-    <path d="M8.5 14.2l3.6 3.6 7.4-8.1" fill="none" stroke="var(--band)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M7.5 21.5h13" stroke="var(--band)" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>`;
+    <path d="M8.5 14.2l3.6 3.6 7.4-8.1" fill="none" stroke="#05070d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M7.5 21.5h13" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>`;
   return svg;
 };
 
@@ -82,6 +82,8 @@ async function route() {
 
 document.body.append(
   h("a", { class: "skip", href: "#main" }, "Skip to content"),
+  h("div", { class: "backdrop", "aria-hidden": "true" },
+    h("div", { class: "grid" }), h("div", { class: "glow a" }), h("div", { class: "glow b" }), h("div", { class: "grain" })),
   h("div", { class: "band" },
     h("div", { class: "band-inner" },
       h("a", { class: "brand", href: "#/" }, mark(), "Grant Accounts"),
@@ -95,6 +97,14 @@ document.body.append(
     h("a", { href: "https://github.com/iamrobertmoore/grant-budget-accounts" }, "grant-budget-accounts"),
     ". Test network only."),
 );
+// Panels catch a soft light where the pointer is.
+document.addEventListener("pointermove", (ev) => {
+  const el = (ev.target as Element | null)?.closest?.(".sheet, .console, .attack");
+  if (!(el instanceof HTMLElement)) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--mx", `${ev.clientX - r.left}px`);
+  el.style.setProperty("--my", `${ev.clientY - r.top}px`);
+}, { passive: true });
 drawWallet();
 onWallet(() => {
   drawWallet();

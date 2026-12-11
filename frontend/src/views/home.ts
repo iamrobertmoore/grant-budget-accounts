@@ -2,6 +2,7 @@ import { published } from "../data";
 import { clear, h } from "../dom";
 import { short } from "../format";
 import { chip } from "../status";
+import { engineConsole } from "../engine";
 
 export function homeView(root: HTMLElement): void {
   const input = h("input", { id: "tx", placeholder: "The hash of a grant's opening transaction", spellcheck: "false", autocomplete: "off" });
@@ -13,6 +14,23 @@ export function homeView(root: HTMLElement): void {
       h("div", { class: "row" },
         published[0] ? h("a", { class: "btn", href: `#/g/${published[0].mintTx}` }, "Try to take the live grant") : null,
         h("a", { class: published[0] ? "btn secondary" : "btn", href: "#/open" }, "Open a grant"))),
+    engineConsole({
+      title: "Every payment, checked on chain",
+      balance: "500 ADA",
+      gates: [
+        { label: "Listed payees only", short: "Payee", script: "full_recipient_allow_list" },
+        { label: "Under 20 ADA a payment", short: "Cap", script: "lovelace_spending_limit" },
+        { label: "40 ADA a week", short: "Week", script: "lovelace_spending_period_limit" },
+      ],
+      packets: [
+        { amount: "25 ADA", refusedAt: 1 },
+        { amount: "15 ADA", refusedAt: null },
+        { amount: "5 ADA", refusedAt: 0 },
+        { amount: "15 ADA", refusedAt: null },
+        { amount: "15 ADA", refusedAt: 2 },
+      ],
+      label: "An animation of a grant account: payments that keep to the payee list, the per-payment cap and the weekly cap reach a payee; others stop at the script that refuses them.",
+    }),
     h("section", {},
       h("h2", { style: "margin-bottom:12px" }, "Published grants"),
       h("div", { class: "grant-list" },

@@ -5,6 +5,8 @@ import { type GrantState, loadGrant, published, publishedTeamKey } from "../data
 import { append, clear, h } from "../dom";
 import { ada, day, duration, short } from "../format";
 import { status, verdictPanel } from "../status";
+import { engineConsole } from "../engine";
+import { gatesFor, replayFor } from "./replay";
 import { connected } from "../wallet";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -308,11 +310,22 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
         txHref: explorer.tx(lastRefusal.tx),
         txLabel: short(lastRefusal.tx, 10, 6),
         held: ada(s.balance),
-        count: refusedCount,
         land: true,
       })
     : null;
+  const gates = gatesFor(s);
+  const { packets, paid: paidCount, refused: refusedShown } = replayFor(s, gates);
+  const engine = packets.length
+    ? engineConsole({
+        title: "Replaying this grant's transactions",
+        balance: ada(s.balance),
+        gates,
+        packets,
+        label: `An animation replaying this grant's ${plural(paidCount, "payment")} and ${plural(refusedShown, "refused attempt")}: each payment passes every rule, each refused attempt stops at the script that refused it.`,
+      })
+    : null;
   append(clear(root), [
+    h("section", { class: "stage" },
     h("div", { class: "head-grid" },
     h("header", { class: "grant-head" },
       h("h1", {}, showcase ? "A grant anyone can try to take" : "Grant account"),
@@ -335,12 +348,9 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
           (ev.currentTarget as HTMLButtonElement).textContent = "Link copied";
         } }, "Copy audit link"),
       ),
-      h("div", { class: "enforcers" },
-        h("span", {}, "Enforced on chain by"),
-        h("ul", {}, ["smart_wallet", "lovelace_spending_limit", "lovelace_spending_period_limit", "full_recipient_allow_list", ...(s.grant.deployment.tranches ? ["tranche_floor"] : []), "grant_guard"]
-          .map((n) => h("li", {}, h("code", {}, n))))),
     ),
     hero ?? h("span", {})),
+    engine),
     h("div", { class: "audit-grid" }, h("div", { class: "main-col" }, meters(s), ledger(s)), rules(s)),
     showcase ? threatModel(s) : null,
   ]);

@@ -14,6 +14,8 @@ import { type GrantState, loadGrant, publishedTeamKey, rememberRefusal } from ".
 import { clear, h } from "../dom";
 import { ada, ADA, short, toLovelace } from "../format";
 import { status, verdictPanel } from "../status";
+import { engineConsole } from "../engine";
+import { gatesFor, replayFor } from "./replay";
 import { connected } from "../wallet";
 import { payeeName } from "./audit";
 
@@ -91,7 +93,17 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
   const periodCap = BigInt(r.periodCap);
   const weekLeft = () => periodCap - (s.period.current ? s.period.spent : 0n);
 
-  const budget = h("div", { class: "sheet sheet-pad", style: "margin-bottom:24px" });
+  const budget = h("div", { class: "budget" });
+  const gates = gatesFor(s);
+  const replay = replayFor(s, gates).packets;
+  const gateOf = new Map(gates.map((g, i) => [g.script, i]));
+  const engine = engineConsole({
+    title: "Your attempts go through the same scripts",
+    balance: ada(s.balance),
+    gates,
+    packets: replay.length ? replay : [{ amount: ada(perCap / 2n), refusedAt: null }],
+    label: "An animation of this grant's rules: payments that pass every rule reach a payee; each attempt you send that breaks a rule stops at the script that refuses it.",
+  });
   const drawBudget = () => {
     const spent = s.period.current ? s.period.spent : 0n;
     const pct = Number((spent * 10000n) / periodCap) / 100;
@@ -156,12 +168,13 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
         status({ tone: "allowed", word: "Paid", note: "every rule passed", land: true }),
         h("div", { class: "result-text" }, h("span", {}, `${ada(lovelace)} paid.`), h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, "View the transaction")),
       );
+      engine.fire?.({ amount: ada(lovelace), refusedAt: null });
       await refresh();
     } catch (e) {
       const m = explain(e);
       clear(payOut).append(h("div", { class: "notice error" },
         /script|validator|evaluat|redeemer/i.test(m)
-          ? "The rules refuse this payment, so nothing was signed. Use the panel on the right to submit a refused attempt on chain."
+          ? "The rules refuse this payment, so nothing was signed. Use Break a rule to submit a refused attempt on chain."
           : m));
     } finally {
       payBtn.disabled = false;
@@ -263,6 +276,7 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
           compact: true,
           land: true,
         }));
+        engine.fire?.({ amount: ada(lovelace), refusedAt: gateOf.get(a.script) ?? 0 });
         await refresh();
       } catch (e) {
         clear(result).append(h("div", { class: "notice error" }, explain(e)));
@@ -279,14 +293,15 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
     h("header", { class: "grant-head" },
       h("h1", {}, publishedTeamKey(mintTx) ? "Try to take this grant" : "Pay from the grant"),
       h("div", { class: "meta" }, h("a", { href: `#/g/${mintTx}` }, "Back to the ledger"), h("span", {}, `Signing as ${sign.label}`))),
-    budget,
-    h("div", { class: "work-grid" },
+    engine,
+    h("div", { class: "work-grid", style: "margin-top:24px" },
       h("section", { class: "sheet sheet-pad", "aria-label": "Try to break the rules" },
         h("h2", { style: "margin-bottom:6px" }, "Break a rule"),
         h("p", { class: "muted", style: "margin-bottom:16px" }, "Each button submits a real preprod transaction that breaks one rule. Watch which script refuses it."),
         attackList),
       h("section", { class: "sheet sheet-pad", "aria-label": "Pay inside the rules" },
         h("h2", { style: "margin-bottom:16px" }, "Pay inside the rules"),
+        budget,
         payForm),
     ),
   );
