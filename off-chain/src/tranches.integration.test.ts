@@ -134,7 +134,11 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     const released = events.find((e) => e.kind === "released");
     expect(released).toMatchObject({ locked: 100n * ADA, released: 100n * ADA });
 
-    // The funder can still close: everything, the locked part included, goes back.
+    // The funder can still close, after notice: everything, the locked part included, goes back.
+    const notice = await grant.giveNotice(funder.wallet);
+    await waitForTx(provider, await submit(notice.built));
+    await waitUntil(provider, notice.applyAfter);
+    await waitForTx(provider, await submit(await grant.applyTeam(funder.wallet)));
     await waitForTx(provider, await submit(await grant.close(funder.wallet)));
     await expect(grant.walletUtxo()).rejects.toThrow();
     const closed = (await grantHistory(reader, rebuilt.where())).at(-1);

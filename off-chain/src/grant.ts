@@ -37,7 +37,6 @@ import {
   launchParts,
   lovelaceSpendingLimitScript,
   lovelaceSpendingPeriodLimitScript,
-  outputRefToData,
   proposalTiming,
   proposeParts,
   registerWithdrawalScript,
@@ -146,6 +145,12 @@ export type GrantDeployment = {
 
 export type FunderMultisig = { keys: string[]; required: number };
 
+/** The team a grant is left with after notice to close: nobody can sign. */
+export const FROZEN_TEAM: WalletConfig = { members: [], threshold: 1 };
+
+/** Is this the team notice leaves behind? */
+export const isFrozen = (t: WalletConfig) => t.members.length === 0;
+
 /** The funder committee as a native script: `required` of `keys` must sign. */
 export function funderNative(m: FunderMultisig): NativeScript {
   return { type: "atLeast", required: m.required, scripts: m.keys.map((keyHash) => ({ type: "sig", keyHash })) };
@@ -203,7 +208,7 @@ function guardCode(): string {
 }
 
 /** The parts of a deployment that fix the guard (known before the wallet). */
-type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "funderMultisig" | "refundAddress" | "teamSeed" | "protocol">;
+type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "funderMultisig" | "refundAddress" | "teamSeed" | "applyDelay" | "protocol">;
 
 /** One instance of grant_guard: `admin` or the deposit `gate`. */
 export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 | 1): PlutusScript {
@@ -214,7 +219,9 @@ export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 
       role === "admin" ? mConStr0([]) : mConStr1([]),
       credentialToData(funderCredential(d)),
       addressToData(d.refundAddress),
-      outputRefToData(d.teamSeed),
+      // The grant's own team Settings: closing reads it for the notice.
+      hashOf(teamScript(d)),
+      SETTINGS_TOKEN_NAME,
       ref.policy,
       ref.name,
     ],
@@ -859,8 +866,19 @@ export class Grant {
   }
 
   /**
+   * Give notice to close: propose an empty team. Once it applies, after the
+   * grant's delay, the team can sign nothing and the funder may close. Until
+   * then the team keeps paying inside the rules.
+   */
+  async giveNotice(funder: TxWallet, now?: number): Promise<{ built: BuiltTx; applyAfter: number }> {
+    return this.proposeTeam(funder, FROZEN_TEAM, now);
+  }
+
+  /**
    * Build the close: burn the NFT and send everything the account holds to
-   * the refund address (the admin guard refuses anything less). `refundTo`
+   * the refund address (the admin guard refuses anything less). Needs the
+   * notice applied first (`giveNotice`, then `applyTeam`): the guard reads the
+   * team Settings and refuses while the team has members. `refundTo`
    * overrides the destination (the attack panel uses it).
    */
   async close(funder: TxWallet, opts: { refundTo?: string } = {}): Promise<BuiltTx> {
@@ -876,6 +894,7 @@ export class Grant {
         deregisterScripts: [...this.scripts.spenders, this.scripts.gate],
       }),
       this.approval().parts,
+      referenceInput({ utxo: await this.teamUtxo() }),
       output({
         address: opts.refundTo ?? this.deployment.refundAddress,
         value: { lovelace: held },

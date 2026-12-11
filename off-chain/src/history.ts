@@ -196,6 +196,10 @@ export type GrantEvent =
   | { kind: "refused"; tx: string; time: number }
   | { kind: "team-proposed"; tx: string; time: number }
   | { kind: "team-applied"; tx: string; time: number }
+  /** Notice to close: the funder proposed an empty team; it applies after the delay. */
+  | { kind: "notice-given"; tx: string; time: number }
+  /** The notice took effect: the team can sign nothing, and the funder may close. */
+  | { kind: "notice-ended"; tx: string; time: number }
   /** The funder announced that, after the delay, only `locked` stays held back. */
   | { kind: "release-proposed"; tx: string; time: number; locked: bigint; releasing: bigint }
   /** A release took effect: `released` lovelace became spendable; `locked` remains. */
@@ -273,7 +277,10 @@ export async function grantHistory(
     if (teamIn && teamOut?.datum) {
       // SettingsDatum = Constr 0 [current, next: Option, nextApply: Option]:
       // a proposal leaves `next` as Some (d8799f...), an apply clears it.
-      events.push({ kind: pendingIn(teamOut.datum) ? "team-proposed" : "team-applied", ...base });
+      const team = readTeamSettings(teamOut.datum);
+      if (team?.next) events.push({ kind: team.next.frozen ? "notice-given" : "team-proposed", ...base });
+      else if (team) events.push({ kind: team.current.frozen ? "notice-ended" : "team-applied", ...base });
+      else events.push({ kind: pendingIn(teamOut.datum) ? "team-proposed" : "team-applied", ...base });
     }
     const releaseIn = t.inputs.find(isRelease);
     const releaseOut = t.outputs.find(isRelease);
@@ -332,6 +339,91 @@ export function dataJsonToCbor(d: unknown): string {
     return head(5, BigInt(entries.length)) + entries.map((e) => dataJsonToCbor(e.k) + dataJsonToCbor(e.v)).join("");
   }
   throw new Error("Not Plutus data JSON");
+}
+
+/** Plutus data decoded from CBOR hex, in the detailed JSON schema. */
+export type PlutusData =
+  | { constructor: number; fields: PlutusData[] }
+  | { int: bigint }
+  | { bytes: string }
+  | { list: PlutusData[] }
+  | { map: { k: PlutusData; v: PlutusData }[] };
+
+/** Decode Plutus data from CBOR hex (the subset the chain uses for datums). */
+export function decodePlutusData(hex: string): PlutusData {
+  let i = 0;
+  const byte = () => parseInt(hex.slice(i, (i += 2)), 16);
+  const arg = (info: number): bigint => {
+    if (info < 24) return BigInt(info);
+    const n = { 24: 1, 25: 2, 26: 4, 27: 8 }[info];
+    if (!n) throw new Error("unsupported CBOR length");
+    return BigInt("0x" + hex.slice(i, (i += n * 2)));
+  };
+  const items = (info: number): PlutusData[] => {
+    const out: PlutusData[] = [];
+    if (info === 31) {
+      while (hex.slice(i, i + 2) !== "ff") out.push(item());
+      i += 2;
+    } else for (let n = arg(info); n > 0n; n--) out.push(item());
+    return out;
+  };
+  const item = (): PlutusData => {
+    const head = byte();
+    const major = head >> 5;
+    const info = head & 0x1f;
+    switch (major) {
+      case 0:
+        return { int: arg(info) };
+      case 1:
+        return { int: -arg(info) - 1n };
+      case 2: {
+        if (info === 31) {
+          let b = "";
+          while (hex.slice(i, i + 2) !== "ff") {
+            const c = item() as { bytes: string };
+            b += c.bytes;
+          }
+          i += 2;
+          return { bytes: b };
+        }
+        const n = Number(arg(info));
+        return { bytes: hex.slice(i, (i += n * 2)) };
+      }
+      case 4:
+        return { list: items(info) };
+      case 5: {
+        const entries: { k: PlutusData; v: PlutusData }[] = [];
+        for (let n = arg(info); n > 0n; n--) entries.push({ k: item(), v: item() });
+        return { map: entries };
+      }
+      case 6: {
+        const tag = Number(arg(info));
+        const inner = item();
+        if (tag >= 121 && tag <= 127) return { constructor: tag - 121, fields: (inner as { list: PlutusData[] }).list };
+        if (tag >= 1280 && tag <= 1400) return { constructor: tag - 1280 + 7, fields: (inner as { list: PlutusData[] }).list };
+        if (tag === 102) {
+          const [c, f] = (inner as { list: PlutusData[] }).list as [{ int: bigint }, { list: PlutusData[] }];
+          return { constructor: Number(c.int), fields: f.list };
+        }
+        throw new Error(`unsupported CBOR tag ${tag}`);
+      }
+      default:
+        throw new Error("not Plutus data");
+    }
+  };
+  return item();
+}
+
+/** A team Settings datum: is the current team (and any proposed one) empty? */
+export function readTeamSettings(datumHex: string): { current: { frozen: boolean }; next: { frozen: boolean } | null } | null {
+  try {
+    const d = decodePlutusData(datumHex) as { constructor: number; fields: PlutusData[] };
+    const frozen = (cfg: PlutusData) => ((cfg as { fields: PlutusData[] }).fields[0] as { list: PlutusData[] }).list.length === 0;
+    const [current, next] = d.fields as [PlutusData, { constructor: number; fields: PlutusData[] }];
+    return { current: { frozen: frozen(current) }, next: next.constructor === 0 ? { frozen: frozen(next.fields[0]!) } : null };
+  } catch {
+    return null;
+  }
 }
 
 /** Does a SettingsDatum (CBOR hex) hold a pending change? Its last field is Some/None. */

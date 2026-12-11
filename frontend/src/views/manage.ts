@@ -96,7 +96,9 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
       busy(applyBtn, false);
     });
     teamBody = h("div", { class: "form" },
-      h("p", { class: "pending" }, `${s.pending.threshold} of ${s.pending.members.length} keys: ${s.pending.members.map((m) => short(m, 6, 4)).join(", ")}`),
+      h("p", { class: "pending" }, s.pending.members.length === 0
+        ? "Notice to close: the team will be emptied and can no longer pay."
+        : `${s.pending.threshold} of ${s.pending.members.length} keys: ${s.pending.members.map((m) => short(m, 6, 4)).join(", ")}`),
       h("p", { class: "muted small" }, ready ? "The delay has passed: you can apply it now." : `It can apply from ${new Date(s.pending.applyAfter).toLocaleString("en-GB")}.`),
       h("div", { class: "row" }, applyBtn), teamOut);
   } else {
@@ -164,34 +166,53 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
       h("h2", { style: "margin-bottom:16px" }, s.tranches.pending ? "Release waiting" : "Release a milestone"), relBody);
   }
 
-  // Close
+  // Close: notice first (an empty team, applied after the delay), then the refund.
   const closeOut = h("div", { class: "row", "aria-live": "polite" });
-  const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${ada(s.balance)}`);
-  closeBtn.addEventListener("click", async () => {
-    if (!confirm(`Close this grant? ${ada(s.balance)} goes back to ${short(grant.deployment.refundAddress, 12, 8)} and the team can no longer pay. This cannot be undone.`)) return;
-    busy(closeBtn, true);
-    const tx = await send(closeOut, "Closed", "by the funder", () => grant.close(funder));
-    busy(closeBtn, false);
-    if (tx) {
-      const reclaim = h("button", { class: "btn secondary", type: "button" }, "Reclaim the script deposits");
-      reclaim.addEventListener("click", async () => {
-        busy(reclaim, true);
-        await send(closeOut, "Returned", "script deposits", () => grant.reclaim(funder));
-      });
-      closeOut.append(reclaim);
-    }
-  });
+  const frozen = s.team.members.length === 0;
+  const noticePending = s.pending?.members.length === 0;
+  let closeBody: HTMLElement;
+  if (frozen) {
+    const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${ada(s.balance)}`);
+    closeBtn.addEventListener("click", async () => {
+      if (!confirm(`Close this grant? ${ada(s.balance)} goes back to ${short(grant.deployment.refundAddress, 12, 8)}. This cannot be undone.`)) return;
+      busy(closeBtn, true);
+      const tx = await send(closeOut, "Closed", "by the funder", () => grant.close(funder));
+      busy(closeBtn, false);
+      if (tx) {
+        const reclaim = h("button", { class: "btn secondary", type: "button" }, "Reclaim the script deposits");
+        reclaim.addEventListener("click", async () => {
+          busy(reclaim, true);
+          await send(closeOut, "Returned", "script deposits", () => grant.reclaim(funder));
+        });
+        closeOut.append(reclaim);
+      }
+    });
+    closeBody = h("div", { class: "form" }, h("p", { class: "muted small" }, "The notice has run out and the team can no longer pay."), h("div", { class: "row" }, closeBtn), closeOut);
+  } else if (noticePending) {
+    closeBody = h("p", { class: "muted small" }, `Notice given. Once the team change above applies, from ${new Date(s.pending!.applyAfter).toLocaleString("en-GB")}, you can close and take back what is left.`);
+  } else {
+    const noticeBtn = h("button", { class: "btn secondary", type: "button", disabled: !!s.pending }, "Give notice to close");
+    noticeBtn.addEventListener("click", async () => {
+      if (!confirm(`Give notice to close this grant? In ${duration(grant.deployment.applyDelay)} the team can no longer pay, and you can take back what is left.`)) return;
+      busy(noticeBtn, true);
+      await send(closeOut, "Notice", "closing", async () => (await grant.giveNotice(funder)).built);
+      busy(noticeBtn, false);
+    });
+    closeBody = h("div", { class: "form" },
+      h("p", { class: "muted small" }, `Closing takes notice: the team keeps paying inside the rules for ${duration(grant.deployment.applyDelay)}, then you take back what is left.${s.pending ? " Apply or wait out the team change above first." : ""}`),
+      h("div", { class: "row" }, noticeBtn), closeOut);
+  }
 
   append(clear(root), [
     head,
     h("div", { class: "work-grid" },
       h("section", { class: "sheet sheet-pad", "aria-label": "Top up" }, h("h2", { style: "margin-bottom:16px" }, "Top up"), topForm),
-      h("section", { class: "sheet sheet-pad", "aria-label": "Team" }, h("h2", { style: "margin-bottom:16px" }, s.pending ? "Team change waiting" : "Change the team"), teamBody),
+      h("section", { class: "sheet sheet-pad", "aria-label": "Team" }, h("h2", { style: "margin-bottom:16px" }, s.pending ? (s.pending.members.length === 0 ? "Notice to close" : "Team change waiting") : "Change the team"), teamBody),
     ),
     trancheSection,
     h("section", { class: "sheet sheet-pad section-gap", "aria-label": "Close" },
       h("h2", { style: "margin-bottom:8px" }, "Close the grant"),
-      h("p", { class: "muted", style: "margin-bottom:16px;max-width:68ch" }, "Closing burns the grant's token and returns everything it holds to your refund address. The guard script refuses a close that sends it anywhere else."),
-      h("div", { class: "row" }, closeBtn), closeOut),
+      h("p", { class: "muted", style: "margin-bottom:16px;max-width:68ch" }, "Closing burns the grant's token and returns everything it holds to your refund address. The guard script refuses a close that sends it anywhere else, and a close before the notice has run out."),
+      closeBody),
   ]);
 }

@@ -152,7 +152,7 @@ function rules(s: GrantState) {
             h("dd", {}, h("ul", {}, d.funderMultisig.keys.map((k) => h("li", { class: "addr" }, short(k, 12, 8))))))
         : null,
       h("div", {}, h("dt", {}, "Changing the team"), h("dd", {}, `Only the funder can, and only ${duration(d.applyDelay)} after announcing it on chain.`)),
-      h("div", {}, h("dt", {}, "Closing"), h("dd", {}, "Only the funder, and everything left goes back to ",
+      h("div", {}, h("dt", {}, "Closing"), h("dd", {}, `Only the funder, after ${duration(d.applyDelay)} of notice in which the team keeps paying. Everything left goes back to `,
         h("a", { class: "addr", href: explorer.address(d.refundAddress), target: "_blank", rel: "noopener" }, short(d.refundAddress, 12, 8)), ".")),
       h("div", {}, h("dt", {}, "Protocol fee"), h("dd", {}, `${ada(s.fee.flat)} to open, plus ${s.fee.bps / 100}% of money paid in.`)),
     ),
@@ -190,6 +190,10 @@ function entries(s: GrantState): Entry[] {
         return { ink: "funder", word: "Notice", rim: "team change", what: "Funder announced a team change", detail: "It can apply only after the delay", tx: e.tx, time: e.time };
       case "team-applied":
         return { ink: "funder", word: "Changed", rim: "team change", what: "Team change applied", tx: e.tx, time: e.time };
+      case "notice-given":
+        return { ink: "funder", word: "Notice", rim: "to close", what: "Funder gave notice to close", detail: `The team keeps paying for ${duration(s.grant.deployment.applyDelay)}`, tx: e.tx, time: e.time };
+      case "notice-ended":
+        return { ink: "funder", word: "Frozen", rim: "notice over", what: "Notice ran out", detail: "The team can no longer pay; the funder may close", tx: e.tx, time: e.time };
       case "release-proposed":
         return { ink: "funder", word: "Notice", rim: "milestone", what: "Funder announced a tranche release", detail: `${ada(e.releasing)} becomes spendable after the delay`, tx: e.tx, time: e.time };
       case "released":
@@ -217,12 +221,12 @@ function threatModel(s: GrantState) {
           li("Pay the cap or more at once.", "lovelace_spending_limit refuses it."),
           li("Pay anyone else.", "full_recipient_allow_list checks every output, change included."),
           li("Go past the weekly cap.", "lovelace_spending_period_limit keeps the week's running total in the datum."),
-          li("Change the team, the rules or close the grant.", `Only the funder's key can. A team change waits ${duration(s.grant.deployment.applyDelay)} on chain first.`),
+          li("Change the team, the rules or close the grant.", `Only the funder can. A team change waits ${duration(s.grant.deployment.applyDelay)} on chain first, and so does a close: the team keeps paying during that notice.`),
           li("Redirect the refund.", "grant_guard sends everything left to the funder's address at close.")))),
     h("h3", { style: "margin:20px 0 8px" }, "Honest limits"),
     h("ul", { class: "plain" },
       li("Weeks are fixed windows.", `Up to ${ada(2n * BigInt(r.periodCap))} can move in a short time across the boundary between two weeks.`),
-      li("The funder can always close", "and take back what is left. That is the point of a grant the funder controls."),
+      li("The funder can always close", "after notice, and take back what is left. That is the point of a grant the funder controls."),
       li("Unaudited.", "This runs on the preprod test network with test ADA. The contracts library it builds on is pre-release.")),
   );
 }

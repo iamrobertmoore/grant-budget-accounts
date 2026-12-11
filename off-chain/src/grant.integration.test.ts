@@ -176,7 +176,14 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     expect(await grant.balance()).toBe(held);
     expect(await lovelaceAt(payee.address)).toBe(payeeAfterPayments);
 
-    // 6. Close: a refund sent anywhere but the funder is refused...
+    // 6. Close needs notice: refused while the team can still pay...
+    await expect(grant.close(funder.wallet)).rejects.toThrow();
+    // ...so the funder gives notice (an empty team, applied after the delay).
+    const notice = await grant.giveNotice(funder.wallet);
+    await waitForTx(provider, await submit(notice.built));
+    await waitUntil(provider, notice.applyAfter);
+    await waitForTx(provider, await submit(await grant.applyTeam(funder.wallet)));
+    // A refund sent anywhere but the funder is refused...
     await expect(grant.close(funder.wallet, { refundTo: lead.address })).rejects.toThrow();
     // ...and the real close burns the NFT and returns the remainder.
     const before = await provider.fetchAddressUTxOs(funder.address);
@@ -196,7 +203,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     const rebuilt = await Grant.fromChain({ provider, network }, reader, txs[2]!);
     expect(rebuilt.scripts.walletAddress).toBe(grant.scripts.walletAddress);
     const kinds = (await grantHistory(reader, rebuilt.where(), [invalidTx])).map((e) => e.kind);
-    expect(kinds.join(" ")).toBe(["opened", "topped-up", "paid", "paid", "team-proposed", "team-applied", "refused", "closed"].join(" "));
+    expect(kinds.join(" ")).toBe(["opened", "topped-up", "paid", "paid", "team-proposed", "team-applied", "refused", "notice-given", "notice-ended", "closed"].join(" "));
 
     // 7. Reclaim the reference-script and seed-holder deposits.
     await waitForTx(provider, await submit(await grant.reclaim(funder.wallet)));

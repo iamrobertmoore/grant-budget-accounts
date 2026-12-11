@@ -90,15 +90,16 @@ require the funder's key, same apply delay as the team Settings.
 ### `grant_guard` (withdraw and publish)
 
 Parameters: `role` (`Admin` or `DepositGate`), `funder: Credential`,
-`refund: Address`, `nonce: OutputReference` (the team seed, so each grant's
-guard has its own hash), `protocol_policy`, `protocol_name`.
+`refund: Address`, `team_policy`, `team_name` (the grant's own team
+Settings, which also gives each grant's guard its own hash),
+`protocol_policy`, `protocol_name`.
 
 The withdraw handler reads the transaction's **activity**:
 
 - `opened`: GRANT tokens minted (+1 each), and the lovelace locked in each new
   account output (`opened_lovelace`);
 - `deposited`: lovelace added by inputs spent with the wallet's `Deposit`
-  redeemer;
+  redeemer (each must be zero or more, and its account output must exist);
 - `closing`: lovelace held by inputs spent with `Close`;
 - `reconfigured`: any input spent with `UpdatePermissions`.
 
@@ -109,9 +110,13 @@ Rules, all of which must hold:
    `opened * flat_fee + (opened_lovelace + deposited) * fee_bps / 10000`.
    Otherwise the protocol Settings is not read at all.
 2. **No reconfiguring.** No input is spent with `UpdatePermissions`.
-3. Admin only: the funder authorises (signature, or withdrawal for a script
-   funder), and the refund address receives at least the lovelace of every
-   closing account.
+3. **ADA only.** Every grant account output holds lovelace and its own GRANT
+   token, nothing else.
+4. Admin only: the funder authorises (signature, or withdrawal for a script
+   funder). If an account closes, notice has been given: the team Settings
+   (read by its token under `team_policy`) holds an empty `members` list, and
+   the refund address receives at least the lovelace of every closing
+   account.
 
 The publish handler allows registration of either instance; it allows the
 deposit gate to be unregistered only in a transaction that burns a GRANT
@@ -151,9 +156,13 @@ token, and never allows the admin to be unregistered.
    after the delay.
 5b. **Propose / apply release** (funder, tranches only): library Settings
    propose of a lower `locked`, then apply after the delay.
-6. **Close** (funder): library `Close`; burn GRANT; unregister the spenders
-   and the gate; the admin guard checks the funder's signature and that the
-   refund address receives everything the account held.
+6. **Notice** (funder): propose an empty team through the team Settings. The
+   team keeps paying inside the rules until it applies, after the delay.
+6b. **Close** (funder, after the notice has applied): library `Close`; burn
+   GRANT; unregister the spenders and the gate; the team Settings as a
+   reference input; the admin guard checks the funder's authorisation, the
+   empty team and that the refund address receives everything the account
+   held.
 7. **Reclaim** (funder): spend the holder address outputs back to the funder.
 
 ## Invariants
@@ -168,7 +177,9 @@ token, and never allows the admin to be unregistered.
 - The team cannot change the rules, the team, the locked amount, or the
   refund address.
 - A team change is visible on chain for at least the apply delay before it
-  takes effect.
+  takes effect. Closing is too: it needs the empty team, which is a team
+  change.
+- An account holds only ADA and its GRANT token.
 - Every lovelace that enters a grant pays the fee in force at that moment;
   nothing enters while the protocol is paused.
 - Closing never depends on the operator: it reads no protocol Settings and is
@@ -176,7 +187,8 @@ token, and never allows the admin to be unregistered.
 
 ## Known limits
 
-- Lovelace only: the rules count lovelace, not native tokens.
+- ADA only: a stablecoin grant would need the caps, fee and refund counted
+  per asset.
 - The payee list must include the address the paying member takes change at,
   because the library checks every output.
 - The library's `Close` lets the admin send funds anywhere; `grant_guard`

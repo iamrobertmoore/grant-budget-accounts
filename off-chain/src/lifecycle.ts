@@ -182,7 +182,14 @@ await run("Apply the team change after the delay", grant.applyTeam(funder), fund
 const team = decodeTeamSettings(await grant.teamUtxo()).current;
 if (team.threshold !== 2) throw new Error("team change did not apply");
 
-// 5. Close: the refund must go to the funder.
+// 5. Close needs notice: refused while the team can still pay. The funder
+// gives notice (an empty team), the team pays once more during it, and the
+// close goes through only after the notice has applied.
+await refused("Close without notice (the team can still pay)", () => grant.close(funder));
+const notice = await grant.giveNotice(funder);
+await run(`Funder gives notice to close (${APPLY_DELAY_MS / 1000} s)`, notice.built, funderAddress);
+await waitUntil(provider as ChainProvider, notice.applyAfter + 1000);
+await run("Notice over: the team is emptied", grant.applyTeam(funder), funderAddress);
 await refused("Close with the refund sent to the team lead", () => grant.close(funder, { refundTo: lead.address }));
 await run("Close: everything left returns to the funder", grant.close(funder), funderAddress);
 await run("Reclaim the reference-script deposits", grant.reclaim(funder), funderAddress);

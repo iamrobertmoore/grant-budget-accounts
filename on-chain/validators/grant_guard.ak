@@ -1,14 +1,17 @@
 use cardano/address.{Address, Credential}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
-use cardano/transaction.{OutputReference, Transaction}
+use cardano/transaction.{Transaction}
 use contracts_library/authorization.{is_authorized}
-use grant.{activity, closes_an_account, fee_rule, refund_rule}
+use grant.{
+  activity, ada_only_rule, closes_an_account, fee_rule, notice_rule, refund_rule,
+}
 
 /// Which job this instance does. Two instances of the same code, two hashes.
 pub type Role {
-  /// The grant account's admin: opening (the fee) and closing (the refund),
-  /// both only with the funder's authorization. Reconfiguring is refused.
+  /// The grant account's admin: opening (the fee) and closing (notice given,
+  /// then the refund), both only with the funder's authorization.
+  /// Reconfiguring is refused.
   Admin
   /// Listed in the account's `depositors`: every deposit pays the fee.
   DepositGate
@@ -17,12 +20,14 @@ pub type Role {
 /// Our one validator. It runs as a withdraw-0 script (the library's pluggable
 /// authorization), next to the unmodified library Smart wallet.
 ///
-/// `nonce` is the account's own seed, so every grant has its own instance.
+/// `team_policy` is the grant's own team Settings, seeded by a UTxO of the
+/// funder's, so every grant has its own instance.
 validator grant_guard(
   role: Role,
   funder: Credential,
   refund: Address,
-  _nonce: OutputReference,
+  team_policy: PolicyId,
+  team_name: AssetName,
   protocol_policy: PolicyId,
   protocol_name: AssetName,
 ) {
@@ -30,10 +35,12 @@ validator grant_guard(
     let a = activity(tx)
     and {
       fee_rule(a, tx, protocol_policy, protocol_name),
+      ada_only_rule(tx),
       !a.reconfigured,
       when role is {
         Admin -> and {
             is_authorized(funder, tx.extra_signatories, tx.withdrawals),
+            notice_rule(a, tx, team_policy, team_name),
             refund_rule(a, refund, tx),
           }
         DepositGate -> True

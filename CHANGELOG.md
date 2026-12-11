@@ -7,7 +7,8 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 ### Protocol
 
 - Grant account: the contracts-library Smart wallet with three stock spenders (per payment, per week, payee list), a team in a library Settings instance that only the funder can change, after a delay.
-- `grant_guard`: the account's admin and deposit gate. Takes the protocol fee on every ADA paid in, refuses reconfiguration, and lets the funder close only by refunding everything.
+- `grant_guard`: the account's admin and deposit gate. Takes the protocol fee on every ADA paid in, refuses reconfiguration, keeps accounts to ADA only, refuses negative deposits, and lets the funder close only after notice and only by refunding everything.
+- Notice to close: the funder empties the team through its Settings, which applies only after the grant's delay; the team keeps paying until then, and the guard refuses a close while the team still has members.
 - `tranche_floor`: milestone tranches. Part of a grant stays locked until the funder releases it; a release is announced on chain and applies after the delay.
 - Committee funders: a native m-of-n multisig can own a grant, and any m of its keys act for the funder.
 - Each grant describes itself in its opening transaction's metadata (label 7182), so its history can be rebuilt from one transaction hash.
@@ -21,6 +22,6 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 
 ### Tests and CI
 
-- 36 Aiken tests, including property tests on the fee, the refund and the tranche floor.
-- 19 off-chain tests, four of them on a Yaci devnet: the full lifecycle, the threat list, milestone tranches and a committee funder.
+- 44 Aiken tests, including property tests on the fee, the refund and the tranche floor.
+- 20 off-chain tests, four of them on a Yaci devnet: the full lifecycle, the threat list, milestone tranches and a committee funder.
 - CI runs `just build` and `just test` with a real devnet on every push.

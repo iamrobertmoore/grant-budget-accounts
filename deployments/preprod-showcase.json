@@ -1,56 +1,36 @@
 {
-  "teamSigningKey": "58203fb9691adc73c4969a1901006617f9cdcd072c7324de065eccbf6884f0e00915",
+  "teamSigningKey": "582090c04ce5e36da57d4412c33064b2db3960931b842a0ba2c5e0fed2c7dc8280a2",
   "network": "preprod",
-  "teamAddress": "addr_test1qprd7qwhhe8zdfc9rwhrqs4vxh7tttu96ydj308t97jzg04g500utfac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnscw9l8d",
-  "teamKeyHash": "46df01d7be4e26a7051bae3042ac35fcb5af85d11b28bceb2fa4243e",
+  "teamAddress": "addr_test1qzrpp6nf57499st29ggxjkd4ddld53ynlgwaqj4l3cumqy4g500utfac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnst2urrs",
+  "teamKeyHash": "8610ea69a7aa52c16a2a106959b56b7eda4493fa1dd04abf8e39b012",
   "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
-  "mintTx": "a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7",
+  "mintTx": "215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953",
   "openTxs": [
-    "d7f61cbf315ea1ceff98f6a3302abafd4ca3ad521df3e80cdc87c132b770aea7",
-    "1090a48de33ea986fa8e0dc496ecece111d0031186ff146fe624df9478b26615",
-    "a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7"
+    "0c95be1073a2aa76b0873f43cbd34f98d3ed5e1f262bcb5825ed386615883a00",
+    "10a23474973f0791b8ac80eb9ef81f8c3b56ebfb77c0d0fc109e504d6bd28dc4",
+    "215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953"
   ],
   "payments": [
-    "513c2d6706898a9b40cb6a6972790c0c54663851bef9e46cc6b283c433915be7",
-    "bd0b21c25c02d7f4ae8d4696cc468054b2ebcee442c6df3f36acd96f9f3ce31b"
+    "7b73986a860322ce962a8a0f7f0a899ea51dc805ff661b4ed0ace4b6c3172758",
+    "3d3ff3bd5a9ef461bdc9c419b1dc01ee97da02e13aca5f2d21ccbc32df26631e"
   ],
   "refused": [
     {
       "attempt": "25 ADA in one payment (cap 20 ADA)",
       "script": "lovelace_spending_limit",
-      "tx": "eeaa248ecdc29c099ee9cd807d15947c8b4ad852c936980098f02066194d1855",
+      "tx": "32c49b5eecddbc8d39c69280f365e1dc88924b13c40a18091c78eeef1c77694b",
       "lovelace": "25000000"
     },
     {
       "attempt": "5 ADA to an address not on the payee list",
       "script": "full_recipient_allow_list",
-      "tx": "b757f91d7b68fe41c7976985658823e5f3062a39ab1cb1bdd7ad661c3392359e",
+      "tx": "50700c28a2cb2eac85395aa9e6c36c907f8af9804a5a57c0dbe9e4a6ba998800",
       "lovelace": "5000000"
     },
     {
       "attempt": "15 ADA more this week (30 of 40 ADA spent)",
       "script": "lovelace_spending_period_limit",
-      "tx": "f42415a09e4fe7943ac725d3911599ee7e74b2ce2fd6f7c4126c7614f754d690",
-      "lovelace": "15000000",
-      "reached": "45000000"
-    },
-    {
-      "attempt": "25 ADA in one payment (cap 20 ADA), sent from the web page",
-      "script": "lovelace_spending_limit",
-      "tx": "5c6efef62ca6fe15583f519ab1e5cdbf3aff2a4f1e9e413e2502d9a2354efa52",
-      "lovelace": "25000000"
-    },
-    {
-      "attempt": "15 ADA with 10 ADA left this week, sent from the web page",
-      "script": "lovelace_spending_period_limit",
-      "tx": "660877c21dcdcc78777a7464c8ca83bd5a0f5958cca9892dea17ab791ffe58eb",
-      "lovelace": "15000000",
-      "reached": "45000000"
-    },
-    {
-      "attempt": "15 ADA with 10 ADA left this week, sent from the web page",
-      "script": "lovelace_spending_period_limit",
-      "tx": "a1f0d84c7bb319a8954cae81860302d9367fe2a372861cb50dc58fdc033db4c5",
+      "tx": "d4dbfa75d492496276e8ff4d3bb39746fb5280b26c731165aa772e0505a61227",
       "lovelace": "15000000",
       "reached": "45000000"
     }

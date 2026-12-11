@@ -4,7 +4,10 @@
 ////
 ////   - the protocol fee, owed whenever lovelace enters a grant account
 ////     (at funding, and on every later deposit), and
-////   - the refund, owed to the funder's refund address when an account closes.
+////   - the refund, owed to the funder's refund address when an account closes,
+////     and only after the funder gave notice: the team was emptied through its
+////     Settings, which applies only after the announced delay, and
+////   - that a grant account holds ADA and its own token, nothing else.
 ////
 //// A grant account is any UTxO at `Script(h)` holding the token `(h, "GRANT")`.
 //// Every check sums over all grant accounts touched by the transaction, so one
@@ -19,6 +22,7 @@ use contracts_library/settings/utils.{get_settings_datum}
 use contracts_library/smart_wallet/types.{
   Close, Deposit, SpendRedeemer, UpdatePermissions,
 }
+use contracts_library/smart_wallet/utils.{get_wallet_config} as wallet_utils
 
 /// Asset name of every grant account's NFT: "GRANT".
 pub const grant_token_name: AssetName = "GRANT"
@@ -86,19 +90,15 @@ pub type Activity {
 }
 
 pub fn activity(tx: Transaction) -> Activity {
-  let opened_policies =
-    tx.mint
-      |> assets.policies
-      |> list.filter(
-          fn(h) { quantity_of(tx.mint, h, grant_token_name) == 1 },
-        )
+  let opened_policies = tx.mint
+    |> assets.policies
+    |> list.filter(fn(h) { quantity_of(tx.mint, h, grant_token_name) == 1 })
   let opened = list.length(opened_policies)
-  let opened_lovelace =
-    list.foldl(
-      opened_policies,
-      0,
-      fn(h, acc) { acc + account_output_lovelace(tx, h) },
-    )
+  let opened_lovelace = list.foldl(
+    opened_policies,
+    0,
+    fn(h, acc) { acc + account_output_lovelace(tx, h) },
+  )
   list.foldl(
     tx.inputs,
     Activity {
@@ -114,8 +114,13 @@ pub fn activity(tx: Transaction) -> Activity {
         Some(h) ->
           when spend_redeemer(tx, input) is {
             Some(Deposit { .. }) -> {
-              let added =
-                account_output_lovelace(tx, h) - lovelace_of(input.output.value)
+              let added = account_output_lovelace(tx, h) - lovelace_of(
+                input.output.value,
+              )
+              // The library already keeps a deposit from shrinking the
+              // account; a negative or missing continuation is refused here
+              // too, so it can never offset another account's fee.
+              expect added >= 0
               Activity { ..acc, deposited: acc.deposited + added }
             }
             Some(Close) ->
@@ -184,6 +189,35 @@ pub fn fee_rule(
 /// Accounts closing: the refund address receives at least what they held.
 pub fn refund_rule(a: Activity, refund: Address, tx: Transaction) -> Bool {
   a.closing == 0 || paid_to(tx, refund) >= a.closing
+}
+
+/// Notice before closing: an account may close only once its team Settings
+/// holds no members. The funder gets there by proposing an empty team, which
+/// applies only after the grant's delay; until then the team keeps paying
+/// inside the rules. An empty team can sign nothing, so after notice no
+/// payment can race the close.
+pub fn notice_rule(
+  a: Activity,
+  tx: Transaction,
+  team_policy: PolicyId,
+  team_name: AssetName,
+) -> Bool {
+  a.closing == 0 || get_wallet_config(tx, team_policy, team_name).members == []
+}
+
+/// Every grant account this transaction leaves behind holds only ADA and its
+/// own token. Caps, fee and refund count lovelace, so nothing else may enter.
+pub fn ada_only_rule(tx: Transaction) -> Bool {
+  list.all(
+    tx.outputs,
+    fn(o) {
+      when account_policy(o) is {
+        None -> True
+        Some(_) ->
+          list.length(assets.flatten(assets.without_lovelace(o.value))) == 1
+      }
+    },
+  )
 }
 
 /// Was any grant account NFT burned by this transaction?

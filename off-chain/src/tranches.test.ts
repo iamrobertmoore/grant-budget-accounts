@@ -1,7 +1,7 @@
 import { mConStr0, mConStr1, serializeData } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
-import { dataJsonToCbor, readTranches } from "./history.js";
+import { dataJsonToCbor, readTeamSettings, readTranches } from "./history.js";
 
 const enc = (d: unknown) => serializeData(d as never, "Mesh");
 
@@ -39,5 +39,15 @@ describe("dataJsonToCbor", () => {
     expect(dataJsonToCbor({ constructor: 1, fields: [] })).toBe("d87a80");
     expect(dataJsonToCbor({ bytes: "abcd" })).toBe("42abcd");
     expect(dataJsonToCbor({ int: -1 })).toBe("20");
+  });
+});
+
+describe("readTeamSettings", () => {
+  const team = (members: string[]) => mConStr0([members, 1]);
+  it("tells a notice to close from an ordinary team change", () => {
+    const hex = (next: unknown) => serializeData(mConStr0([team(["aa".repeat(28)]), next, next ? mConStr0([5]) : mConStr1([])]) as never);
+    expect(readTeamSettings(hex(mConStr0([team([])])))).toEqual({ current: { frozen: false }, next: { frozen: true } });
+    expect(readTeamSettings(hex(mConStr0([team(["bb".repeat(28)])])))).toEqual({ current: { frozen: false }, next: { frozen: false } });
+    expect(readTeamSettings(serializeData(mConStr0([team([]), mConStr1([]), mConStr1([])]) as never))).toEqual({ current: { frozen: true }, next: null });
   });
 });

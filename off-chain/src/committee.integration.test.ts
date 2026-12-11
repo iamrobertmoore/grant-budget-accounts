@@ -112,6 +112,17 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     await waitForTx(provider, await submit(await grant.applyRelease(b.wallet), [b.wallet, c.wallet]));
     expect(await grant.tranches()).toEqual({ locked: 20n * ADA, pending: null });
 
+    // a and b give notice to close. The team keeps paying during the notice...
+    const notice = await grant.giveNotice(a.wallet);
+    await waitForTx(provider, await submit(notice.built, [a.wallet, b.wallet]));
+    // The guard refuses a close while the team can still pay.
+    await expect(grant.close(b.wallet)).rejects.toThrow();
+    await waitForTx(provider, await submit(await grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 5n * ADA })));
+    await waitUntil(provider, notice.applyAfter);
+    await waitForTx(provider, await submit(await grant.applyTeam(c.wallet), [c.wallet, a.wallet]));
+    // ...and once it has run out, the team can sign nothing.
+    await expect(grant.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 1n * ADA })).rejects.toThrow();
+
     // b and c close it; everything goes back to the refund address.
     const balance = await grant.balance();
     await waitForTx(provider, await submit(await grant.close(b.wallet), [b.wallet, c.wallet]));

@@ -3,8 +3,10 @@
 //// variant of, so a fixture mistake cannot make an attack test pass.
 
 use aiken/fuzz
-use cardano/address.{Address, Credential, Script, VerificationKey, from_script,
-  from_verification_key}
+use cardano/address.{
+  Address, Credential, Script, VerificationKey, from_script,
+  from_verification_key,
+}
 use cardano/assets.{add, from_lovelace, zero}
 use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
@@ -13,7 +15,7 @@ use cardano/transaction.{
 }
 use contracts_library/settings/types.{SettingsDatum} as settings_types
 use contracts_library/smart_wallet/types.{
-  Close, Deposit, SpendRedeemer, UpdatePermissions,
+  Close, Deposit, SpendRedeemer, UpdatePermissions, WalletConfig,
 }
 use grant.{GrantProtocol, grant_token_name}
 use grant_guard.{Admin, DepositGate, Role}
@@ -33,9 +35,14 @@ const account_b = #"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
 const protocol_policy =
   #"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
 
-const forged_policy = #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+const forged_policy =
+  #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
 
 const protocol_name = "settings"
+
+const team_policy = #"e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+
+const team_key = #"7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e"
 
 const ada = 1_000_000
 
@@ -51,8 +58,20 @@ fn fee_address() -> Address {
   from_verification_key(fee_key)
 }
 
-fn nonce() -> OutputReference {
-  OutputReference { transaction_id: #"", output_index: 0 }
+/// The grant's team Settings. Empty `members` is the state notice leaves it in.
+fn team_input(policy: ByteArray, members: List<ByteArray>) -> Input {
+  let current: Data = WalletConfig { members, threshold: 1 }
+  Input {
+    output_reference: ref(98),
+    output: Output {
+      address: from_script(policy),
+      value: from_lovelace(2 * ada) |> add(policy, protocol_name, 1),
+      datum: InlineDatum(
+        SettingsDatum { current, next: None, next_apply: None },
+      ),
+      reference_script: None,
+    },
+  }
 }
 
 fn ref(i: Int) -> OutputReference {
@@ -79,7 +98,9 @@ fn protocol_input(policy: ByteArray, paused: Bool) -> Input {
     output: Output {
       address: from_script(policy),
       value: from_lovelace(2 * ada) |> add(policy, protocol_name, 1),
-      datum: InlineDatum(SettingsDatum { current, next: None, next_apply: None }),
+      datum: InlineDatum(
+        SettingsDatum { current, next: None, next_apply: None },
+      ),
       reference_script: None,
     },
   }
@@ -106,7 +127,10 @@ fn pay(address: Address, lovelace: Int) -> Output {
 fn base(signers: List<ByteArray>) -> Transaction {
   Transaction {
     ..placeholder,
-    reference_inputs: [protocol_input(protocol_policy, False)],
+    reference_inputs: [
+      protocol_input(protocol_policy, False),
+      team_input(team_policy, []),
+    ],
     extra_signatories: signers,
   }
 }
@@ -124,11 +148,7 @@ fn spending(h: ByteArray, i: Int, lovelace: Int) -> Input {
   Input { output_reference: ref(i), output: account_output(h, lovelace) }
 }
 
-fn with_redeemer(
-  tx: Transaction,
-  i: Int,
-  r: SpendRedeemer,
-) -> Transaction {
+fn with_redeemer(tx: Transaction, i: Int, r: SpendRedeemer) -> Transaction {
   let data: Data = r
   Transaction { ..tx, redeemers: [Pair(Spend(ref(i)), data), ..tx.redeemers] }
 }
@@ -138,7 +158,10 @@ fn deposit_tx(added: Int, fee: Int) -> Transaction {
   Transaction {
     ..base([]),
     inputs: [spending(account, 0, 100 * ada)],
-    outputs: [account_output(account, 100 * ada + added), pay(fee_address(), fee)],
+    outputs: [
+      account_output(account, 100 * ada + added),
+      pay(fee_address(), fee),
+    ],
   }
     |> with_redeemer(0, Deposit { out_ix: 0 })
 }
@@ -159,7 +182,8 @@ fn run(role: Role, tx: Transaction) -> Bool {
     role,
     funder(),
     refund(),
-    nonce(),
+    team_policy,
+    protocol_name,
     protocol_policy,
     protocol_name,
     Void,
@@ -181,11 +205,17 @@ test open_fee_short_by_one_lovelace() fail {
 
 test open_without_fee_output() fail {
   let tx = open_tx(100 * ada, 0)
-  run(Admin, Transaction { ..tx, outputs: [account_output(account, 100 * ada)] })
+  run(
+    Admin,
+    Transaction { ..tx, outputs: [account_output(account, 100 * ada)] },
+  )
 }
 
 test open_without_funder_signature() fail {
-  run(Admin, Transaction { ..open_tx(100 * ada, 3 * ada), extra_signatories: [] })
+  run(
+    Admin,
+    Transaction { ..open_tx(100 * ada, 3 * ada), extra_signatories: [] },
+  )
 }
 
 test open_while_paused() fail {
@@ -250,7 +280,13 @@ test close_refunds_everything_to_funder() {
 
 test close_needs_no_protocol_settings() {
   // The refund never depends on the operator: no settings read at close.
-  run(Admin, Transaction { ..close_tx([funder_key], 70 * ada), reference_inputs: [] })
+  run(
+    Admin,
+    Transaction {
+      ..close_tx([funder_key], 70 * ada),
+      reference_inputs: [team_input(team_policy, [])],
+    },
+  )
 }
 
 test close_by_someone_else() fail {
@@ -275,24 +311,22 @@ test close_refund_sent_elsewhere() fail {
 test close_two_accounts_one_refund() fail {
   // Double satisfaction: two accounts of 70 ADA, one 70 ADA refund.
   let tx = close_tx([funder_key], 70 * ada)
-  let both =
-    Transaction {
-      ..tx,
-      inputs: [spending(account_b, 1, 70 * ada), ..tx.inputs],
-      mint: tx.mint |> add(account_b, grant_token_name, -1),
-    }
+  let both = Transaction {
+    ..tx,
+    inputs: [spending(account_b, 1, 70 * ada), ..tx.inputs],
+    mint: tx.mint |> add(account_b, grant_token_name, -1),
+  }
   run(Admin, both |> with_redeemer(1, Close))
 }
 
 // ------------------------------------------------------------- reconfiguring
 
 test reconfigure_refused_even_for_funder() fail {
-  let tx =
-    Transaction {
-      ..base([funder_key]),
-      inputs: [spending(account, 0, 70 * ada)],
-      outputs: [account_output(account, 70 * ada)],
-    }
+  let tx = Transaction {
+    ..base([funder_key]),
+    inputs: [spending(account, 0, 70 * ada)],
+    outputs: [account_output(account, 70 * ada)],
+  }
   run(Admin, tx |> with_redeemer(0, UpdatePermissions { out_ix: 0 }))
 }
 
@@ -300,17 +334,17 @@ test reconfigure_refused_even_for_funder() fail {
 
 fn publish(role: Role, unregister: Bool, tx: Transaction) -> Bool {
   let credential = Script(#"00")
-  let certificate =
-    if unregister {
-      UnregisterCredential { credential, refund: Never }
-    } else {
-      RegisterCredential { credential, deposit: Never }
-    }
+  let certificate = if unregister {
+    UnregisterCredential { credential, refund: Never }
+  } else {
+    RegisterCredential { credential, deposit: Never }
+  }
   grant_guard.grant_guard.publish(
     role,
     funder(),
     refund(),
-    nonce(),
+    team_policy,
+    protocol_name,
     protocol_policy,
     protocol_name,
     Void,
@@ -343,14 +377,13 @@ test admin_never_unregistered() fail {
 fn amount_and_fee(owed: fn(Int) -> Int) -> Fuzzer<(Int, Int)> {
   let lovelace <- fuzz.and_then(fuzz.int_between(1, 100_000_000_000_000))
   let near <- fuzz.and_then(fuzz.bool())
-  let fee <-
-    fuzz.map(
-      if near {
-        fuzz.int_between(owed(lovelace) - 3, owed(lovelace) + 3)
-      } else {
-        fuzz.int_between(0, 2 * owed(lovelace))
-      },
-    )
+  let fee <- fuzz.map(
+    if near {
+      fuzz.int_between(owed(lovelace) - 3, owed(lovelace) + 3)
+    } else {
+      fuzz.int_between(0, 2 * owed(lovelace))
+    },
+  )
   (lovelace, fee)
 }
 
@@ -385,4 +418,85 @@ test prop_deposit_fee_is_exact(c via topping_up()) {
 /// A close passes exactly when the refund covers all 70 ADA the account held.
 test prop_close_refund_is_exact(refunded via fuzz.int_between(0, 140_000_000)) {
   run(Admin, close_tx([funder_key], refunded)) == ( refunded >= 70 * ada )
+}
+
+// ------------------------------------------------------- v2: notice, ADA only
+
+/// The same close, with the team Settings showing `members`.
+fn close_with_team(policy: ByteArray, members: List<ByteArray>) -> Transaction {
+  let tx = close_tx([funder_key], 70 * ada)
+  Transaction {
+    ..tx,
+    reference_inputs: [
+      protocol_input(protocol_policy, False),
+      team_input(policy, members),
+    ],
+  }
+}
+
+test closes_after_notice() {
+  run(Admin, close_with_team(team_policy, []))
+}
+
+test closes_without_notice_while_the_team_can_still_pay() fail {
+  run(Admin, close_with_team(team_policy, [team_key]))
+}
+
+test closes_against_a_forged_empty_team() fail {
+  // An empty team under another policy is not this grant's team.
+  let tx = close_tx([funder_key], 70 * ada)
+  run(
+    Admin,
+    Transaction {
+      ..tx,
+      reference_inputs: [
+        protocol_input(protocol_policy, False),
+        team_input(forged_policy, []),
+      ],
+    },
+  )
+}
+
+test closes_with_no_team_settings_at_all() fail {
+  let tx = close_tx([funder_key], 70 * ada)
+  run(
+    Admin,
+    Transaction {
+      ..tx,
+      reference_inputs: [protocol_input(protocol_policy, False)],
+    },
+  )
+}
+
+test opens_with_a_native_token_inside() fail {
+  // A token would ride outside the caps, the fee and the refund.
+  let tx = open_tx(100 * ada, 3 * ada)
+  expect [acc, ..rest] = tx.outputs
+  let stuffed = Output {
+    ..acc,
+    value: acc.value |> add(forged_policy, "USD", 1_000_000),
+  }
+  run(Admin, Transaction { ..tx, outputs: [stuffed, ..rest] })
+}
+
+test deposits_a_native_token() fail {
+  let tx = deposit_tx(10 * ada, ada / 10)
+  expect [acc, ..rest] = tx.outputs
+  let stuffed = Output {
+    ..acc,
+    value: acc.value |> add(forged_policy, "USD", 1_000_000),
+  }
+  run(DepositGate, Transaction { ..tx, outputs: [stuffed, ..rest] })
+}
+
+test deposits_a_negative_amount() fail {
+  // 10 ADA leaves the account under a Deposit redeemer; it must not count
+  // against another account's fee.
+  run(DepositGate, deposit_tx(-10 * ada, 0))
+}
+
+test deposits_with_no_continuing_account() fail {
+  let tx = deposit_tx(10 * ada, ada / 10)
+  expect [_acc, ..rest] = tx.outputs
+  run(DepositGate, Transaction { ..tx, outputs: rest })
 }

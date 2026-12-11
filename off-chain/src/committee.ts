@@ -3,7 +3,7 @@ import { type BuiltTx, MeshWallet, output, TxBuilder } from "@meshsdk/core";
 
 import { Grant, keyHashOf } from "./grant.js";
 import { blockfrostReader, koiosReader } from "./history.js";
-import { type ChainProvider, createWalletFromEnv, loadEnv, resolveNetwork, waitForTx } from "./node.js";
+import { type ChainProvider, createWalletFromEnv, loadEnv, resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { launchProtocol, type ProtocolDeployment } from "./protocol.js";
 
 // A grant owned by a committee: a native 2-of-3 multisig is the funder. The
@@ -11,7 +11,8 @@ import { launchProtocol, type ProtocolDeployment } from "./protocol.js";
 //
 //   1. open 40 ADA, approved by committee keys 1 and 2;
 //   2. the team pays the contractor 10 ADA;
-//   3. committee keys 1 and 3 close it, and everything left goes back.
+//   3. committee keys 1 and 2 give notice to close (an empty team, after the delay);
+//   4. committee keys 1 and 3 close it, and everything left goes back.
 //
 //   npx tsx src/committee.ts
 //
@@ -109,7 +110,7 @@ if (record.mintTx) {
     funderMultisig: committee,
     team: { members: [teamKey], threshold: 1 },
     rules: { perPaymentCap: 20_000_000, periodMs: 604_800_000, periodCap: 30_000_000, payees: [contractor.address, team.address] },
-    applyDelay: name === "devnet" ? 20_000 : 30 * 60_000,
+    applyDelay: name === "devnet" ? 20_000 : 10 * 60_000,
     protocol,
     lovelace: 40n * ADA,
     submit: async (built) => {
@@ -133,6 +134,14 @@ if (!record.payment) {
   });
 }
 
+if (!record.notice) {
+  const notice = await grant.giveNotice(funder);
+  save({ notice: await run("Give notice to close, approved by committee keys 1 and 2", notice.built, funderAddress, [funder, one, two]), noticeApplyAfter: notice.applyAfter });
+}
+if (!record.noticeEnded) {
+  await waitUntil(provider as ChainProvider, record.noticeApplyAfter + 1000);
+  save({ noticeEnded: await run("Notice over: the team is emptied (keys 2 and 3)", grant.applyTeam(funder), funderAddress, [funder, two, three]) });
+}
 if (!record.closed) {
   save({ closed: await run("Close, approved by committee keys 1 and 3", grant.close(funder), funderAddress, [funder, one, three]) });
 }
