@@ -4,7 +4,7 @@
 
 **Grant money on Cardano that can only move inside the funder's rules, with a public audit page for every grant.**
 
-[Live app (preprod)](https://grant-accounts.vercel.app) · [Try to take the live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) · [Threat list](SECURITY.md) · [Script hashes and policy IDs](#on-preprod) · [Run it yourself](#run-it)
+[Live app (preprod)](https://grant-accounts.vercel.app) · [Try to take the live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) · [Threat list](SECURITY.md) · [Script hashes and policy IDs](#on-preprod) · [Pitch deck (PDF)](docs/pitch.pdf) · [Run it yourself](#run-it)
 
 Built by Robert Moore, solo.
 
