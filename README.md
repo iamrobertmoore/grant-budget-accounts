@@ -1,15 +1,19 @@
 # Grant Accounts
 
+![The live grant's audit page, then a real preprod transaction that tries to go past the weekly cap, refused on chain by lovelace_spending_period_limit](docs/demo.gif)
+
 **Grant money on Cardano that can only move inside the funder's rules, with a public audit page for every grant.**
 
-[Live app (preprod)](https://grant-accounts.vercel.app) · [Try to take the live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) · [Threat list](#threat-list) · [Run it yourself](#run-it)
+[Live app (preprod)](https://grant-accounts.vercel.app) · [Try to take the live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) · [Threat list](SECURITY.md) · [Script hashes and policy IDs](#on-preprod) · [Run it yourself](#run-it)
 
-A grant committee hands a team 500 ADA. Today that money goes to a plain wallet and the committee waits for a report. With Grant Accounts the funder locks it in a script account with rules: who may sign, which addresses may be paid, how much in one payment, how much a week. The team pays without asking anyone. The funder can change the team, but only after announcing it on chain and waiting, and can close the grant to take back what's left. Anyone can audit every payment, and every refused attempt, from one link, without a wallet.
+Built by Robert Moore, solo.
+
+A grant committee hands a team 500 ADA. Today that money goes to a plain wallet and the committee waits for a report. With Grant Accounts the funder locks it in a script account with rules: who may sign, which addresses may be paid, how much in one payment, how much a week. The team pays without asking anyone. The funder can change the team, but only after announcing it on chain and waiting, and can close the grant to take back what's left. Anyone can audit every payment from one link, without a wallet.
 
 | Try this | Watch what happens |
 |---|---|
 | Open the [live grant](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) | Budget left, this week against the cap, every movement stamped PAID or REFUSED, each linked to its transaction. No wallet needed. |
-| Press [Try to take it](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7/pay), then any of the three buttons | The grant's team key is published, so the page signs as the team. Each button submits a real preprod transaction breaking one rule. It lands on chain marked invalid, the page stamps which script refused it, and the grant keeps every lovelace. |
+| Press [Try to take it](https://grant-accounts.vercel.app/#/g/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7/pay), then any of the three buttons | The grant's team key is published, so the page signs as the team. Each button builds a real preprod transaction breaking one rule. The scripts fail it, and the page submits it anyway, marked invalid, so the refusal is on the record: the sender forfeits about 2 test ADA of collateral, the page stamps which script said no, and the grant keeps every lovelace. |
 | [Open your own grant](https://grant-accounts.vercel.app/#/open) with a CIP-30 wallet on preprod | Three transactions, then an audit page that needs only the last one's hash. |
 
 ## The business
@@ -24,43 +28,35 @@ One grant is three things, and only one of them is my code:
 
 1. **The account** is the [contracts-library](https://github.com/input-output-hk/contracts-library) Smart wallet (v0.2.0, unmodified) holding a `GRANT` token, with the library's three stock spender scripts: `lovelace_spending_limit` (per payment), `lovelace_spending_period_limit` (per week, running total in the datum) and `full_recipient_allow_list` (payees, change included).
 2. **The team** (keys and threshold) lives in a library Settings instance that only the funder can change, by proposing and then applying after the delay.
-3. **`grant_guard`** ([on-chain/validators/grant_guard.ak](on-chain/validators/grant_guard.ak)) is mine. It is the account's admin and its only depositor: it takes the protocol fee, refuses any reconfiguration, and lets the funder close only by sending everything back to the refund address. Fee terms and a pause flag sit in a second Settings instance, read only when money comes in.
+3. **`grant_guard`** ([on-chain/validators/grant_guard.ak](on-chain/validators/grant_guard.ak)) is mine. It is the account's admin and its only depositor: it takes the protocol fee, refuses any reconfiguration, and lets the funder close only by sending every lovelace back to the refund address. Fee terms and a pause flag sit in a second Settings instance, read only when money comes in.
 
 The opening transaction carries the grant's whole description as metadata (label 7182), so the audit page rebuilds everything from public chain data: [off-chain/src/history.ts](off-chain/src/history.ts). Limits are lovelace only. The full protocol is in [spec/grant.md](spec/grant.md).
 
-## Threat list
+## Security
 
-Every claim has a test. Devnet tests run against a local Yaci chain; Aiken checks run with `just test-on-chain`.
-
-| An attacker tries to | What stops it | Test |
-|---|---|---|
-| Pay more than one payment allows | `lovelace_spending_limit` | [grant.integration.test.ts:133](off-chain/src/grant.integration.test.ts#L133), and on preprod: [`eeaa248e`](https://preprod.cexplorer.io/tx/eeaa248ecdc29c099ee9cd807d15947c8b4ad852c936980098f02066194d1855) |
-| Pay an address not on the list, or keep the change | `full_recipient_allow_list` checks every output | [grant.integration.test.ts:135](off-chain/src/grant.integration.test.ts#L135), preprod: [`b757f91d`](https://preprod.cexplorer.io/tx/b757f91d7b68fe41c7976985658823e5f3062a39ab1cb1bdd7ad661c3392359e) |
-| Go past the weekly cap | `lovelace_spending_period_limit` | [grant.integration.test.ts:140](off-chain/src/grant.integration.test.ts#L140), preprod: [`f42415a0`](https://preprod.cexplorer.io/tx/f42415a09e4fe7943ac725d3911599ee7e74b2ce2fd6f7c4126c7614f754d690) |
-| Reset the week's running total in the account's next datum | the period script checks the new total | [threats.integration.test.ts:98](off-chain/src/threats.integration.test.ts#L98) |
-| Use a validity window that straddles two weeks | the period script needs the window inside one week | [threats.integration.test.ts:103](off-chain/src/threats.integration.test.ts#L103) |
-| Change the team from inside the team | only the funder's key may propose | [threats.integration.test.ts:107](off-chain/src/threats.integration.test.ts#L107) |
-| Rush a team change past the delay | Settings applies only after `next_apply` | [grant.integration.test.ts:150](off-chain/src/grant.integration.test.ts#L150) |
-| Open or top up without the fee, or short by one lovelace | `grant_guard` | [grant_guard.test.ak:177](on-chain/validators/grant_guard.test.ak#L177), [:181](on-chain/validators/grant_guard.test.ak#L181), [:230](on-chain/validators/grant_guard.test.ak#L230), devnet [grant.integration.test.ts:122](off-chain/src/grant.integration.test.ts#L122) |
-| Fund the account address directly, around the fee | that ADA never joins the account | [threats.integration.test.ts:111](off-chain/src/threats.integration.test.ts#L111) |
-| Point the grant at forged fee settings | the protocol token's policy is checked | [grant_guard.test.ak:200](on-chain/validators/grant_guard.test.ak#L200) |
-| Satisfy two grants with one output (double satisfaction) | each grant has its own address and token; one fee per grant, one refund per account | [grant_guard.test.ak:211](on-chain/validators/grant_guard.test.ak#L211), [:274](on-chain/validators/grant_guard.test.ak#L274), [threats.integration.test.ts:129](off-chain/src/threats.integration.test.ts#L129) |
-| Close and send the refund elsewhere, short, or as someone else | `grant_guard` | [grant_guard.test.ak:255](on-chain/validators/grant_guard.test.ak#L255), [:259](on-chain/validators/grant_guard.test.ak#L259), [:263](on-chain/validators/grant_guard.test.ak#L263), devnet [grant.integration.test.ts:180](off-chain/src/grant.integration.test.ts#L180) |
-| Swap the account's rules (even as funder) | `grant_guard` refuses every reconfiguration | [grant_guard.test.ak:288](on-chain/validators/grant_guard.test.ak#L288) |
-
-Honest limits: weeks are fixed windows, so up to twice the weekly cap can move in a short time across a boundary. The funder can always close and take back the rest; that's the point. Limits are lovelace only. The library is pre-release and nothing here is audited. On the live grant the team key is public on purpose, so anyone can take up to 40 ADA a week to the listed addresses: that's the rules working.
+Thirteen attacks, each with a test: overspending one payment or one week, paying someone off the list, forging the week's running total, straddling two weeks, changing the team from inside it, rushing a change past its delay, skipping or underpaying the fee, forged fee settings, double satisfaction across grants, and redirecting the refund. The list, the scripts that stop each one, the tests and the honest limits are in [SECURITY.md](SECURITY.md).
 
 ## On preprod
 
-The live grant ([deployments/preprod-showcase.json](deployments/preprod-showcase.json)): 500 ADA, two 15 ADA payments, and four refused attempts on chain, the last one sent from the hosted page.
+The live grant ([deployments/preprod-showcase.json](deployments/preprod-showcase.json)): 500 ADA, two 15 ADA payments, and six refused attempts on chain: three sent by the showcase script, three from the hosted page.
 
 | Item | Value |
 |---|---|
 | Opening transaction (the audit link) | [`a0b7070d…e9f6b7`](https://preprod.cexplorer.io/tx/a0b7070d95aad2351e463c61880b79cb66e30cfd8c604fead556de9ebae9f6b7) |
-| Grant account address | [`addr_test1wq85jxzk…gjxyehc`](https://preprod.cexplorer.io/address/addr_test1wq85jxzk9f9crwpchl6ars6kmqx454nqy53aqqhgazm404gjxyehc) |
+| Grant account address (holds 470 ADA and the GRANT token) | [`addr_test1wq85jxzk…gjxyehc`](https://preprod.cexplorer.io/address/addr_test1wq85jxzk9f9crwpchl6ars6kmqx454nqy53aqqhgazm404gjxyehc) |
+| Grant account script hash = `GRANT` token policy ID (library Smart wallet) | `0f4918562a4b81b838bff5d1c356d80d5a56602523d002e8e8b757d5` |
+| `grant_guard`, Admin role (stake script) | `03ba942a93837e64e8244950d8cf577c1ab21b1f32ce85ccae6bb856` |
+| `grant_guard`, DepositGate role (stake script) | `dd7ac04d8444328ad501b40eb0393735d905d2a7cfe36e15cf3de381` |
+| `lovelace_spending_limit` (under 20 ADA a payment) | `f634a6a9167c9303c3281281cb9a9512a49c4553020329d319a749c3` |
+| `lovelace_spending_period_limit` (40 ADA a week) | `f9483c8dafe63cd58a7d68a7751d6c78d54c8a54ac9362571bf1e876` |
+| `full_recipient_allow_list` (two payees) | `e76872524705055bb1cb7e58d8d31191a8b5db5c95e718bd4252c2a1` |
 | Team Settings address | [`addr_test1wp72jfz4…gavtx7v`](https://preprod.cexplorer.io/address/addr_test1wp72jfz46hhd4aexkw2ehsxdu30323yfr3m9lt3372fjwvgavtx7v) |
+| Team Settings script hash = NFT policy ID | `7ca92455d5eedaf726b3959bc0cde45f1544891c765fae31f2932731` |
 | Published team key's address | [`addr_test1qprd7qwh…scw9l8d`](https://preprod.cexplorer.io/address/addr_test1qprd7qwhhe8zdfc9rwhrqs4vxh7tttu96ydj308t97jzg04g500utfac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnscw9l8d) |
-| Protocol Settings (fees, pause) | [`addr_test1wq5s7ll6…rrgtq8`](https://preprod.cexplorer.io/address/addr_test1wq5s7ll6hyp0fvplj0jc2r73yd9nf4cy4gphecn38897hesrrgtq8), terms in [deployments/preprod-protocol.json](deployments/preprod-protocol.json) |
+| Protocol Settings address (fee terms, pause) | [`addr_test1wq5s7ll6…rrgtq8`](https://preprod.cexplorer.io/address/addr_test1wq5s7ll6hyp0fvplj0jc2r73yd9nf4cy4gphecn38897hesrrgtq8), terms in [deployments/preprod-protocol.json](deployments/preprod-protocol.json) |
+| Protocol Settings script hash = NFT policy ID | `290f7ffab902f4b03f93e5850fd1234b34d704aa037ce27139cbebe6` |
+
+Every grant gets its own instances of these scripts, parameterised by its seeds and rules; the protocol Settings is shared.
 
 A second grant ran its whole life on preprod: fee taken, payments, refusals, a delayed team change, close and refund. Every step is in [deployments/preprod.json](deployments/preprod.json).
 
@@ -74,6 +70,6 @@ just test         # Aiken checks, unit tests, devnet end to end
 just frontend     # the app on http://localhost:5173, preprod through keyless Koios
 ```
 
-The frontend needs no key. To use your own provider, copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local` and set a Koios token, or a Blockfrost-compatible URL and key (Demeter or Blockfrost). The CLI reads [off-chain/.env.example](off-chain/.env.example) the same way. To rerun the live grant's script on your own wallet: `npx tsx src/showcase.ts` in `off-chain/`.
+The frontend takes a provider key and runs without one. Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local` and set a Koios token, or a Blockfrost-compatible URL and key (Demeter or Blockfrost); with none set it uses keyless Koios. The CLI reads [off-chain/.env.example](off-chain/.env.example) the same way. To rerun the live grant's script on your own wallet: `npx tsx src/showcase.ts` in `off-chain/`.
 
 Layout: `on-chain/` (Aiken), `off-chain/` (MeshJS library and CLI), `frontend/` (Vite), `devnet/` (Yaci DevKit), `spec/`, `deployments/`. Generated with [cardano-init](https://github.com/input-output-hk/cardano-init).

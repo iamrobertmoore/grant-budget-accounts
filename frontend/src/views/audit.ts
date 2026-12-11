@@ -213,7 +213,7 @@ function ledger(s: GrantState) {
     { class: "ledger", "aria-label": "Ledger" },
     h("div", { class: "ledger-head" },
       h("h2", {}, "Every movement, newest first"),
-      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. A refused attempt lands on chain marked invalid: the sender loses collateral, the grant loses nothing.`)),
+      h("p", { class: "muted small" }, `${rows.length} entries, read from the chain just now. Each refused attempt was sent as an invalid transaction on purpose, so the refusal is on record: the sender forfeited collateral, the grant lost nothing.`)),
     h("div", { class: "sheet" },
       h("table", { class: "entries" },
         h("thead", {}, h("tr", {}, h("th", {}, "Stamp"), h("th", {}, "What happened"), h("th", { class: "num" }, "Amount"), h("th", { class: "num" }, "Transaction"))),

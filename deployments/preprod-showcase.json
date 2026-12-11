@@ -39,6 +39,20 @@
       "script": "lovelace_spending_limit",
       "tx": "5c6efef62ca6fe15583f519ab1e5cdbf3aff2a4f1e9e413e2502d9a2354efa52",
       "lovelace": "25000000"
+    },
+    {
+      "attempt": "15 ADA with 10 ADA left this week, sent from the web page",
+      "script": "lovelace_spending_period_limit",
+      "tx": "660877c21dcdcc78777a7464c8ca83bd5a0f5958cca9892dea17ab791ffe58eb",
+      "lovelace": "15000000",
+      "reached": "45000000"
+    },
+    {
+      "attempt": "15 ADA with 10 ADA left this week, sent from the web page",
+      "script": "lovelace_spending_period_limit",
+      "tx": "a1f0d84c7bb319a8954cae81860302d9367fe2a372861cb50dc58fdc033db4c5",
+      "lovelace": "15000000",
+      "reached": "45000000"
     }
   ]
 }
