@@ -2,6 +2,7 @@
 //// auditor would try first; each control is the honest transaction it is a
 //// variant of, so a fixture mistake cannot make an attack test pass.
 
+use aiken/fuzz
 use cardano/address.{Address, Credential, Script, VerificationKey, from_script,
   from_verification_key}
 use cardano/assets.{add, from_lovelace, zero}
@@ -333,4 +334,55 @@ test gate_unregistered_out_of_band() fail {
 
 test admin_never_unregistered() fail {
   publish(Admin, True, close_tx([funder_key], 70 * ada))
+}
+
+// ---------------------------------------------------------------- properties
+
+/// An amount and a fee to pay on it, with the fee near the boundary half the
+/// time (a few lovelace either side of what is owed), anywhere otherwise.
+fn amount_and_fee(owed: fn(Int) -> Int) -> Fuzzer<(Int, Int)> {
+  let lovelace <- fuzz.and_then(fuzz.int_between(1, 100_000_000_000_000))
+  let near <- fuzz.and_then(fuzz.bool())
+  let fee <-
+    fuzz.map(
+      if near {
+        fuzz.int_between(owed(lovelace) - 3, owed(lovelace) + 3)
+      } else {
+        fuzz.int_between(0, 2 * owed(lovelace))
+      },
+    )
+  (lovelace, fee)
+}
+
+fn open_owed(l: Int) -> Int {
+  2 * ada + l / 100
+}
+
+fn deposit_owed(l: Int) -> Int {
+  l / 100
+}
+
+fn opening() -> Fuzzer<(Int, Int)> {
+  amount_and_fee(open_owed)
+}
+
+fn topping_up() -> Fuzzer<(Int, Int)> {
+  amount_and_fee(deposit_owed)
+}
+
+/// Opening any amount passes exactly when the fee covers 2 ADA + 1%.
+test prop_open_fee_is_exact(c via opening()) {
+  let (lovelace, fee) = c
+  run(Admin, open_tx(lovelace, fee)) == ( fee >= open_owed(lovelace) )
+}
+
+/// Topping up any amount passes exactly when the fee covers 1% (no flat fee).
+test prop_deposit_fee_is_exact(c via topping_up()) {
+  let (added, fee) = c
+  run(DepositGate, deposit_tx(added, fee)) == ( fee >= deposit_owed(added) )
+}
+
+/// A close passes exactly when the refund covers all 70 ADA the account held.
+test prop_close_refund_is_exact(refunded via fuzz.int_between(0, 140_000_000)) {
+  run(Admin, close_tx([funder_key], refunded)) == ( refunded >= 70 * ada )
 }

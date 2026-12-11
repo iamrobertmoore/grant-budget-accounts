@@ -134,7 +134,7 @@ if (record.mintTx) {
     },
   });
   grant = opened.grant;
-  save({ mintTx: opened.txs[2], openTxs: opened.txs });
+  save({ mintTx: opened.mintTx, openTxs: opened.txs });
 
   const pay = (lovelace: bigint, to = contractorAddress) =>
     grant.pay({ member: team, signers: [teamKey], payee: to, lovelace });

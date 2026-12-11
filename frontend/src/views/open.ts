@@ -19,6 +19,7 @@ function check(): SVGSVGElement {
 }
 
 const STEPS = ["Team, guard and seed", "Scripts published on chain", "Account minted and funded"];
+const TRANCHE_STEPS = ["Team, guard and seed", "Milestone lock set", "Scripts published on chain", "Account minted and funded"];
 
 export function openView(root: HTMLElement): void {
   const me = connected();
@@ -34,6 +35,8 @@ export function openView(root: HTMLElement): void {
   const weekly = h("input", { id: "weekly", inputmode: "decimal", value: "40" });
   const delay = h("input", { id: "delay", inputmode: "numeric", value: "24" });
   const amount = h("input", { id: "amount", inputmode: "decimal", value: "100" });
+  const lockedIn = h("input", { id: "locked", inputmode: "decimal", value: "0" });
+  let steps4 = false;
   const feeNote = h("span", { class: "hint" });
   const updateFee = () => {
     if (!protocol) return;
@@ -52,7 +55,7 @@ export function openView(root: HTMLElement): void {
   const go = h("button", { class: "btn", type: "submit", disabled: !me || !protocol }, "Sign and open the grant");
 
   const drawSteps = (done: number, hashes: string[]) => {
-    clear(steps).append(...STEPS.map((t, i) =>
+    clear(steps).append(...(steps4 ? TRANCHE_STEPS : STEPS).map((t, i) =>
       h("li", { class: i < done ? "done" : i === done ? "now" : "" },
         h("span", { class: "mark", "aria-hidden": "true" }, i < done ? check() : `${i + 1}`),
         h("span", {}, t, hashes[i] ? h("a", { class: "mono small", style: "margin-left:8px", href: explorer.tx(hashes[i]!), target: "_blank", rel: "noopener" }, short(hashes[i]!, 8, 4)) : null))));
@@ -67,6 +70,7 @@ export function openView(root: HTMLElement): void {
     let payeeList: string[];
     let rules: { perPaymentCap: number; periodMs: number; periodCap: number; payees: string[] };
     let lovelace: bigint;
+    let locked: bigint;
     let t: number;
     let delayMs: number;
     try {
@@ -82,6 +86,8 @@ export function openView(root: HTMLElement): void {
       if (per > week) throw new Error("One payment cannot be allowed more than the whole week.");
       lovelace = toLovelace(amount.value);
       if (lovelace < 5n * ADA) throw new Error("Fund the grant with at least 5 ADA.");
+      locked = toLovelace(lockedIn.value || "0");
+      if (locked < 0n || locked > lovelace) throw new Error("The locked part must be between 0 and what you fund the grant with.");
       delayMs = Math.round(Number(delay.value) * 3_600_000);
       if (!(delayMs >= 60_000)) throw new Error("The team-change delay must be at least a minute.");
       rules = { perPaymentCap: Number(per), periodMs: 604_800_000, periodCap: Number(week), payees: payeeList };
@@ -92,9 +98,10 @@ export function openView(root: HTMLElement): void {
     go.disabled = true;
     go.setAttribute("aria-busy", "true");
     const hashes: string[] = [];
+    steps4 = locked > 0n;
     drawSteps(0, hashes);
     try {
-      const { txs } = await Grant.open({
+      const { mintTx } = await Grant.open({
         provider,
         network: networkInput,
         funder: w.wallet,
@@ -103,6 +110,7 @@ export function openView(root: HTMLElement): void {
         applyDelay: delayMs,
         protocol,
         lovelace,
+        locked,
         submit: async (built) => {
           await built.sign();
           const tx = await provider.submitTx(built.signedTx!);
@@ -114,12 +122,12 @@ export function openView(root: HTMLElement): void {
         },
       });
       out.append(h("div", { class: "notice ok" }, "The grant is open. Its public page needs only the last transaction's hash. ",
-        h("a", { href: `#/g/${txs[2]}` }, "Open its audit page")));
+        h("a", { href: `#/g/${mintTx}` }, "Open its audit page")));
     } catch (e) {
       const m = String((e as Error)?.message ?? e);
       out.append(h("div", { class: "notice error" },
         /declined|cancel/i.test(m) ? "You declined a signature. " : `${m.length > 300 ? `${m.slice(0, 300)}…` : m} `,
-        hashes.length ? "Transactions already on chain stay there; the grant is not open until all three land." : "Nothing was sent."));
+        hashes.length ? "Transactions already on chain stay there; the grant is not open until the last one lands." : "Nothing was sent."));
     } finally {
       go.disabled = false;
       go.removeAttribute("aria-busy");
@@ -134,7 +142,9 @@ export function openView(root: HTMLElement): void {
     h("div", { class: "two" },
       field("per", "Largest single payment", unit(perPayment, "ADA"), "A payment must be strictly below this."),
       field("weekly", "Most paid in one week", unit(weekly, "ADA"))),
-    field("amount", "Fund it with", unit(amount, "ADA"), undefined),
+    h("div", { class: "two" },
+      field("amount", "Fund it with", unit(amount, "ADA"), undefined),
+      field("locked", "Locked until milestones", unit(lockedIn, "ADA"), "Part of the grant the team cannot touch until you release it. 0 for none.")),
     feeNote,
     h("div", { class: "row" }, go, me ? h("span", { class: "muted small" }, `Funder: ${short(me.address, 12, 8)}. Everything left returns here on close.`) : null),
     steps,
@@ -146,7 +156,7 @@ export function openView(root: HTMLElement): void {
       h("h1", {}, "Open a grant"),
       h("p", { class: "muted", style: "max-width:68ch" }, "You set who may pay, where money may go, and how fast. The scripts hold the team to it: no one, you included, can move the money outside these rules while the grant is open.")),
     !protocol ? h("div", { class: "notice error" }, "No fee protocol is published for this network, so grants cannot be opened here.") : null,
-    !me ? h("div", { class: "notice", style: "margin-bottom:24px" }, "Connect the funder's wallet (top right) to open a grant. It signs three transactions.") : null,
+    !me ? h("div", { class: "notice", style: "margin-bottom:24px" }, "Connect the funder's wallet (top right) to open a grant. It signs three transactions, four with a milestone lock.") : null,
     h("section", { class: "sheet sheet-pad" }, form),
   ]);
 }

@@ -38,6 +38,13 @@ for (const [path, mod] of Object.entries(files)) {
     published.unshift({ ...d, title: "Try to take this grant", open: true });
   }
 }
+// The milestone grant goes after the showcase, which stays first.
+for (const [path, mod] of Object.entries(files)) {
+  const d = mod.default as Showcase;
+  if (d.network === NETWORK && path.endsWith("-milestones.json") && d.mintTx) {
+    published.push({ ...d, title: "A grant paid by milestones", open: true });
+  }
+}
 
 /** Refusals known for a grant: published ones plus those made in this browser. */
 export function knownRefusals(mintTx: string): Refusal[] {
@@ -62,6 +69,8 @@ export type GrantState = {
   period: { end: number; spent: bigint; current: boolean };
   team: { members: string[]; threshold: number };
   pending: { members: string[]; threshold: number; applyAfter: number } | null;
+  /** Milestone tranches: what stays locked until the funder releases it (null: no tranches). */
+  tranches: { locked: bigint; pending: { locked: bigint; applyAfter: number } | null } | null;
   fee: { flat: bigint; bps: number; address: string };
   events: GrantEvent[];
   refusals: Refusal[];
@@ -82,10 +91,11 @@ export function grantFor(mintTx: string): Promise<Grant> {
 export async function loadGrant(mintTx: string): Promise<GrantState> {
   const grant = await grantFor(mintTx);
   const refusals = knownRefusals(mintTx);
-  const [events, wallet, teamUtxo] = await Promise.all([
+  const [events, wallet, teamUtxo, tranches] = await Promise.all([
     grantHistory(reader, grant.where(), refusals.map((r) => r.tx)),
     grant.walletUtxo().catch(() => null),
     grant.teamUtxo().catch(() => null),
+    grant.tranches().catch(() => null),
   ]);
   const funded = events.reduce(
     (n, e) => (e.kind === "opened" || e.kind === "topped-up" ? n + e.lovelace : n),
@@ -108,6 +118,7 @@ export async function loadGrant(mintTx: string): Promise<GrantState> {
     period: { end: state.period, spent: BigInt(state.accSpend), current: state.period > now },
     team: team?.current ?? { members: [], threshold: 0 },
     pending: team?.pending ? { ...team.pending.team, applyAfter: team.pending.applyAfter } : null,
+    tranches,
     fee: { flat: BigInt(cfg.flatFee), bps: cfg.feeBps, address: cfg.feeAddress },
     events,
     refusals,

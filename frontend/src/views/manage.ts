@@ -2,13 +2,13 @@ import { type BuiltTx, keyHashOf } from "grant-budget-accounts-off-chain/browser
 
 import { confirmed, explorer, provider } from "../chain";
 import { type GrantState, grantFor, loadGrant } from "../data";
-import { clear, h } from "../dom";
+import { append, clear, h } from "../dom";
 import { ada, duration, short, toLovelace } from "../format";
 import { stamp } from "../stamp";
 import { connected } from "../wallet";
 
-// The funder's desk: top up, change the team (announce, then apply after the
-// delay), close. Each action is one transaction signed in the funder's wallet.
+// The funder's desk: top up, change the team or release a milestone tranche
+// (announce, then apply after the delay), close. Each action is one transaction signed in the funder's wallet.
 
 async function send(out: HTMLElement, word: string, rim: string, build: () => Promise<BuiltTx>): Promise<string | null> {
   try {
@@ -116,6 +116,48 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
       h("div", { class: "row" }, proposeBtn), teamOut);
   }
 
+  // Milestone tranches: lower what stays locked (announce, then apply).
+  let trancheSection: HTMLElement | null = null;
+  if (s.tranches) {
+    const relOut = h("div", { class: "row", "aria-live": "polite" });
+    let relBody: HTMLElement;
+    if (s.tranches.pending) {
+      const p = s.tranches.pending;
+      const ready = now >= p.applyAfter;
+      const applyBtn = h("button", { class: "btn", type: "button", disabled: !ready }, `Release ${ada(s.tranches.locked - p.locked)}`);
+      applyBtn.addEventListener("click", async () => {
+        busy(applyBtn, true);
+        await send(relOut, "Released", "milestone", () => grant.applyRelease(funder));
+        busy(applyBtn, false);
+      });
+      relBody = h("div", { class: "form" },
+        h("p", { class: "pending" }, `Announced: ${ada(p.locked)} stays locked, ${ada(s.tranches.locked - p.locked)} becomes spendable.`),
+        h("p", { class: "muted small" }, ready ? "The delay has passed: you can apply it now." : `It can apply from ${new Date(p.applyAfter).toLocaleString("en-GB")}.`),
+        h("div", { class: "row" }, applyBtn), relOut);
+    } else {
+      const next = h("input", { id: "keep", inputmode: "decimal", value: String(Number(s.tranches.locked / 2n) / 1_000_000), autocomplete: "off" });
+      const relBtn = h("button", { class: "btn secondary", type: "submit", disabled: s.tranches.locked === 0n }, "Announce the release");
+      relBody = h("form", { class: "form", onsubmit: async (ev: Event) => {
+        ev.preventDefault();
+        busy(relBtn, true);
+        try {
+          const keep = toLovelace(next.value || "0");
+          if (keep < 0n || keep >= s.tranches!.locked) throw new Error(`Keep less than the ${ada(s.tranches!.locked)} locked now.`);
+          await send(relOut, "Notice", "milestone", async () => (await grant.proposeRelease(funder, keep)).built);
+        } catch (e) {
+          clear(relOut).append(h("div", { class: "notice error" }, String((e as Error).message)));
+        }
+        busy(relBtn, false);
+      } },
+        h("p", { class: "muted small" }, s.tranches.locked ? `${ada(s.tranches.locked)} is locked now.` : "Everything is released."),
+        h("label", { class: "field", for: "keep" }, "Keep locked after this milestone", h("div", { class: "input-unit" }, next, h("span", {}, "ADA")),
+          h("span", { class: "hint" }, `The rest becomes spendable ${duration(grant.deployment.applyDelay)} after you announce it. 0 releases everything.`)),
+        h("div", { class: "row" }, relBtn), relOut);
+    }
+    trancheSection = h("section", { class: "sheet sheet-pad section-gap", "aria-label": "Milestones" },
+      h("h2", { style: "margin-bottom:16px" }, s.tranches.pending ? "Release waiting" : "Release a milestone"), relBody);
+  }
+
   // Close
   const closeOut = h("div", { class: "row", "aria-live": "polite" });
   const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${ada(s.balance)}`);
@@ -134,15 +176,16 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
     }
   });
 
-  clear(root).append(
+  append(clear(root), [
     head,
     h("div", { class: "work-grid" },
       h("section", { class: "sheet sheet-pad", "aria-label": "Top up" }, h("h2", { style: "margin-bottom:16px" }, "Top up"), topForm),
       h("section", { class: "sheet sheet-pad", "aria-label": "Team" }, h("h2", { style: "margin-bottom:16px" }, s.pending ? "Team change waiting" : "Change the team"), teamBody),
     ),
+    trancheSection,
     h("section", { class: "sheet sheet-pad section-gap", "aria-label": "Close" },
       h("h2", { style: "margin-bottom:8px" }, "Close the grant"),
       h("p", { class: "muted", style: "margin-bottom:16px;max-width:68ch" }, "Closing burns the grant's token and returns everything it holds to your refund address. The guard script refuses a close that sends it anywhere else."),
       h("div", { class: "row" }, closeBtn), closeOut),
-  );
+  ]);
 }

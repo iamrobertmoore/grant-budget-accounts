@@ -14,6 +14,13 @@ must pass three stock spender scripts from the same library:
 | Per-period cap   | `lovelace_spending_period_limit`  | lovelace out per fixed period <= cap       |
 | Payee list       | `full_recipient_allow_list`       | every output of the payment goes to a listed address |
 
+A grant may also hold part of its money back as **milestone tranches**: a
+fourth spender, `tranche_floor` (ours), refuses any payment that would leave
+the account with less than a locked amount. The locked amount lives in a third
+library Settings instance (the **release Settings**) that only the funder can
+change. Releasing a tranche is a Settings change: propose a lower amount, apply
+it after the delay.
+
 Who may pay, and how many must sign, lives in a library Settings instance
 (the **team Settings**). Only the funder may propose a change to the team, and
 a change takes effect only after the Settings apply delay, so the team sees it
@@ -30,7 +37,7 @@ The protocol's fee terms live in a second library Settings instance (the
 
 | Actor    | Role                                                                          |
 |----------|-------------------------------------------------------------------------------|
-| Funder   | Opens, tops up and closes grants; proposes and applies team changes.          |
+| Funder   | Opens, tops up and closes grants; proposes and applies team changes and tranche releases. |
 | Team     | Members of the team Settings; a threshold of them signs each payment.         |
 | Payee    | Any address on the grant's payee list.                                        |
 | Operator | Owns the protocol Settings: fee address, flat fee, fee in basis points, pause. |
@@ -42,10 +49,12 @@ The protocol's fee terms live in a second library Settings instance (the
   policy per grant, one-shot on a seed UTxO). It marks the account UTxO.
 - **Team Settings NFT** and **protocol Settings NFT**: the library's Settings
   tokens, one per instance.
+- **Release Settings NFT** (grants with tranches only): one per grant.
 - **Reference scripts**: the wallet and the three spender scripts, published
   once per grant in four outputs at the grant's **holder address** (the
   funder's payment key with the admin guard as stake credential). The funder
-  reclaims them after closing.
+  reclaims them after closing. A grant with tranches publishes a fifth, the
+  floor, in the transaction that launches its release Settings.
 
 ## Validators
 
@@ -62,6 +71,21 @@ published by contracts-library v0.2.0. Their parameters:
   apply delay as chosen at opening. Value: `WalletConfig { members, threshold }`.
 - Protocol Settings: value `GrantProtocol { fee_address, flat_fee, fee_bps,
   paused }`, read by `grant_guard` from a reference input located by its NFT.
+
+### `tranche_floor` (withdraw and publish)
+
+Parameters: `wallet: Credential` and `wallet_token_name` (the account it
+guards), `settings_policy` and `settings_name` (the release Settings NFT).
+Release Settings value: `Tranches { locked: Int }`, propose and apply both
+require the funder's key, same apply delay as the team Settings.
+
+- Withdraw: the release Settings is a reference input found by its NFT; the
+  lovelace in the transaction's NFT-bearing outputs at the wallet is at least
+  `locked`; and its own entry in the wallet datum stays the canonical `0`
+  (the library's `reference_withdraw`).
+- Publish: the library's `reference_publish` for a stateless spender:
+  registered with `0`, unregistered only when it leaves its wallet (close),
+  never out of band.
 
 ### `grant_guard` (withdraw and publish)
 
@@ -96,9 +120,14 @@ token, and never allows the admin to be unregistered.
 ## Transactions
 
 1. **Launch protocol** (operator): library `launch` of the protocol Settings.
-2. **Open** (funder), three transactions to stay under 16 KB:
+2. **Open** (funder), three transactions to stay under 16 KB (four with
+   tranches):
    1. launch the team Settings; register the admin guard's stake credential;
       put a 2 ADA seed UTxO at the holder address;
+      - with tranches: launch the release Settings holding the locked amount
+        on a second seed, and publish the floor's reference script at the
+        holder address (its own transaction, as the library labels the
+        Settings output of a launch);
    2. publish the wallet and spender scripts as reference scripts at the
       holder address;
    3. mint the GRANT NFT on that seed, locking the starting balance, the
@@ -109,11 +138,14 @@ token, and never allows the admin to be unregistered.
 3. **Top up** (anyone): library `Deposit`, the gate runs by zero withdrawal,
    the protocol Settings is a reference input, the fee is paid. A fee below
    the ledger's minimum output is paid as that minimum (1 ADA).
-4. **Pay** (team): library spend with the team Settings as reference input,
-   the three spenders by zero withdrawal, a validity window inside one period,
+4. **Pay** (team): library spend with the team Settings (and, with
+   tranches, the release Settings) as reference input, every spender by zero
+   withdrawal, a validity window inside one period,
    signed by a threshold of the team.
 5. **Propose / apply team** (funder): library Settings propose, then apply
    after the delay.
+5b. **Propose / apply release** (funder, tranches only): library Settings
+   propose of a lower `locked`, then apply after the delay.
 6. **Close** (funder): library `Close`; burn GRANT; unregister the spenders
    and the gate; the admin guard checks the funder's signature and that the
    refund address receives everything the account held.
@@ -126,7 +158,10 @@ token, and never allows the admin to be unregistered.
 - A payment never exceeds the per-payment cap; payments in one period never
   exceed the period cap; no payment transaction sends anything to an
   unlisted address.
-- The team cannot change the rules, the team, or the refund address.
+- With tranches, no payment leaves the account below the locked amount in
+  force; an announced release changes nothing until it is applied.
+- The team cannot change the rules, the team, the locked amount, or the
+  refund address.
 - A team change is visible on chain for at least the apply delay before it
   takes effect.
 - Every lovelace that enters a grant pays the fee in force at that moment;

@@ -1,7 +1,7 @@
 import type { GrantEvent } from "grant-budget-accounts-off-chain/browser";
 
 import { explorer } from "../chain";
-import { type GrantState, loadGrant, publishedTeamKey } from "../data";
+import { type GrantState, loadGrant, published, publishedTeamKey } from "../data";
 import { append, clear, h } from "../dom";
 import { ada, day, duration, short } from "../format";
 import { stamp } from "../stamp";
@@ -14,18 +14,23 @@ const SCRIPT_RIM: Record<string, string> = {
   lovelace_spending_period_limit: "weekly cap",
   full_recipient_allow_list: "payee list",
   grant_guard: "grant guard",
+  tranche_floor: "milestone lock",
 };
 
 export function payeeName(s: GrantState, address: string): string {
   const showcase = publishedTeamKey(s.mintTx);
-  if (showcase?.contractorAddress === address) return "Contractor";
-  if (showcase?.teamAddress === address) return "Team (public key)";
+  const pub = showcase ?? published.find((p) => p.mintTx === s.mintTx);
+  if (pub?.contractorAddress === address) return "Contractor";
+  if (pub?.teamAddress === address) return showcase ? "Team (public key)" : "Team";
   if (address === s.grant.deployment.refundAddress) return "Funder";
   return "";
 }
 
 /** A scale with ticks, a fill, the cap and optional refused-attempt marks. */
-function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; cap?: bigint; attempts?: bigint[] } = {}) {
+const when = (t: number) =>
+  new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; cap?: bigint; attempts?: bigint[]; locked?: bigint } = {}) {
   const pct = (v: bigint) => (max > 0n ? Math.min(100, Number((v * 10000n) / max) / 100) : 0);
   const full = opts.cap !== undefined && value >= opts.cap;
   return h(
@@ -38,7 +43,9 @@ function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; c
         class: `fill${opts.ink === "funder" ? " funder" : ""}${full ? " full" : ""}`,
         style: `width:${pct(value)}%`,
       }),
+      opts.locked ? h("div", { class: "locked", style: `width:${pct(opts.locked)}%` }) : null,
     ),
+    opts.locked ? h("div", { class: "tick cap", style: `left:${pct(opts.locked)}%` }) : null,
     [1, 2, 3].map((q) => h("div", { class: "tick", style: `left:${q * 25}%` })),
     opts.cap !== undefined ? h("div", { class: "tick cap", style: `left:${pct(opts.cap)}%` }) : null,
     (opts.attempts ?? []).map((a) => h("div", { class: "attempt", style: `left:${pct(a)}%`, title: `Refused: ${ada(a)}` })),
@@ -66,8 +73,13 @@ function meters(s: GrantState) {
         h("span", { class: "meter-label" }, s.open ? "Left in the grant" : "Closed: refunded to the funder"),
         h("span", { class: "meter-figure" }, ada(s.balance), h("small", {}, `of ${ada(s.funded)} funded`)),
       ),
-      scale(s.balance, s.funded > 0n ? s.funded : 1n, { ink: "funder" }),
+      scale(s.balance, s.funded > 0n ? s.funded : 1n, { ink: "funder", ...(s.open && s.tranches?.locked ? { locked: s.tranches.locked } : {}) }),
       h("p", { class: "meter-note" }, `${ada(s.paid)} paid out in ${s.events.filter((e) => e.kind === "paid").length} payments.`),
+      s.open && s.tranches?.locked
+        ? h("p", { class: "meter-note" },
+            h("strong", {}, `${ada(s.tranches.locked)} locked`), ` until the funder releases the next milestone. ${ada(s.balance > s.tranches.locked ? s.balance - s.tranches.locked : 0n)} can be spent now.`,
+            s.tranches.pending ? ` A release down to ${ada(s.tranches.pending.locked)} is announced for ${when(s.tranches.pending.applyAfter)}.` : "")
+        : null,
     ),
     h(
       "div",
@@ -125,6 +137,13 @@ function rules(s: GrantState) {
         ? h("div", {}, h("dt", {}, "Team change waiting"),
             h("dd", { class: "pending" }, `${s.pending.threshold} of ${s.pending.members.length} keys, from ${new Date(s.pending.applyAfter).toLocaleString("en-GB")}`))
         : null,
+      s.tranches
+        ? h("div", {}, h("dt", {}, "Locked for milestones"),
+            h("dd", {}, s.tranches.locked
+              ? `${ada(s.tranches.locked)} stays in the account until the funder releases it. tranche_floor refuses any payment that would dip into it.`
+              : "Everything is released."),
+            s.tranches.pending ? h("dd", { class: "pending" }, `Release announced: down to ${ada(s.tranches.pending.locked)} from ${when(s.tranches.pending.applyAfter)}`) : null)
+        : null,
       h("div", {}, h("dt", {}, "Changing the team"), h("dd", {}, `Only the funder can, and only ${duration(d.applyDelay)} after announcing it on chain.`)),
       h("div", {}, h("dt", {}, "Closing"), h("dd", {}, "Only the funder, and everything left goes back to ",
         h("a", { class: "addr", href: explorer.address(d.refundAddress), target: "_blank", rel: "noopener" }, short(d.refundAddress, 12, 8)), ".")),
@@ -147,7 +166,7 @@ function entries(s: GrantState): Entry[] {
         return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
       case "paid": {
         const who = payeeName(s, e.to);
-        return { ink: "allowed", word: "Paid", rim: "3 rules passed", what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, ramp: { value: e.lovelace, cap: perCap, label: `${ada(e.lovelace)} against the ${ada(perCap)} payment cap` }, tx: e.tx, time: e.time };
+        return { ink: "allowed", word: "Paid", rim: `${s.grant.scripts.spenders.length} rules passed`, what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, ramp: { value: e.lovelace, cap: perCap, label: `${ada(e.lovelace)} against the ${ada(perCap)} payment cap` }, tx: e.tx, time: e.time };
       }
       case "refused": {
         const r = refusal.get(e.tx);
@@ -163,6 +182,10 @@ function entries(s: GrantState): Entry[] {
         return { ink: "funder", word: "Notice", rim: "team change", what: "Funder announced a team change", detail: "It can apply only after the delay", tx: e.tx, time: e.time };
       case "team-applied":
         return { ink: "funder", word: "Changed", rim: "team change", what: "Team change applied", tx: e.tx, time: e.time };
+      case "release-proposed":
+        return { ink: "funder", word: "Notice", rim: "milestone", what: "Funder announced a tranche release", detail: `${ada(e.releasing)} becomes spendable after the delay`, tx: e.tx, time: e.time };
+      case "released":
+        return { ink: "funder", word: "Released", rim: "milestone", what: "Tranche released", detail: e.locked > 0n ? `${ada(e.locked)} still locked` : "Nothing left locked", amount: e.released, tx: e.tx, time: e.time };
       case "closed":
         return { ink: "funder", word: "Closed", rim: "by the funder", what: "Closed, remainder refunded", detail: short(e.to, 14, 8), amount: e.refunded, tx: e.tx, time: e.time };
     }

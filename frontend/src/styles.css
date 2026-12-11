@@ -215,6 +215,8 @@ input::placeholder, textarea::placeholder { color: #66778a; }
 .scale .fill { position: absolute; inset: 0 auto 0 0; background: var(--allowed); }
 .scale .fill.funder { background: var(--funder); }
 .scale .fill.full { background: repeating-linear-gradient(135deg, var(--allowed) 0 6px, #5a4cc0 6px 12px); }
+/* The locked tranche: hatched over the funder's green, up to the floor. */
+.scale .locked { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0 3px, transparent 3px 7px); }
 .scale .tick { position: absolute; top: 2px; bottom: 2px; width: 1px; background: var(--rule); }
 .scale .tick.cap { background: var(--ink); width: 2px; top: 0; bottom: 0; }
 .scale .attempt { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--refused); }

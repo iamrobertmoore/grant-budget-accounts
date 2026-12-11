@@ -195,6 +195,10 @@ export type GrantEvent =
   | { kind: "refused"; tx: string; time: number }
   | { kind: "team-proposed"; tx: string; time: number }
   | { kind: "team-applied"; tx: string; time: number }
+  /** The funder announced that, after the delay, only `locked` stays held back. */
+  | { kind: "release-proposed"; tx: string; time: number; locked: bigint; releasing: bigint }
+  /** A release took effect: `released` lovelace became spendable; `locked` remains. */
+  | { kind: "released"; tx: string; time: number; locked: bigint; released: bigint }
   | { kind: "closed"; tx: string; time: number; refunded: bigint; to: string };
 
 /**
@@ -205,14 +209,24 @@ export type GrantEvent =
  */
 export async function grantHistory(
   reader: ChainReader,
-  where: { walletAddress: string; walletUnit: string; teamAddress: string; teamUnit: string; feeAddress: string; refundAddress: string },
+  where: {
+    walletAddress: string;
+    walletUnit: string;
+    teamAddress: string;
+    teamUnit: string;
+    feeAddress: string;
+    refundAddress: string;
+    releaseAddress?: string | null;
+    releaseUnit?: string | null;
+  },
   refused: string[] = [],
 ): Promise<GrantEvent[]> {
-  const [walletTxs, teamTxs] = await Promise.all([
+  const [walletTxs, teamTxs, releaseTxs] = await Promise.all([
     reader.addressTxs(where.walletAddress),
     reader.addressTxs(where.teamAddress),
+    where.releaseAddress ? reader.addressTxs(where.releaseAddress) : Promise.resolve([] as string[]),
   ]);
-  const hashes = [...new Set([...walletTxs, ...teamTxs, ...refused])];
+  const hashes = [...new Set([...walletTxs, ...teamTxs, ...releaseTxs, ...refused])];
   const refusedSet = new Set(refused);
   // An indexer can list a transaction before it can describe it (just
   // submitted, or still being indexed): leave it for the next read.
@@ -221,6 +235,8 @@ export async function grantHistory(
   const events: GrantEvent[] = [];
   const isAccount = (s: TxSide) => s.address === where.walletAddress && s.units.includes(where.walletUnit);
   const isTeam = (s: TxSide) => s.address === where.teamAddress && s.units.includes(where.teamUnit);
+  const isRelease = (s: TxSide) =>
+    !!where.releaseAddress && s.address === where.releaseAddress && !!where.releaseUnit && s.units.includes(where.releaseUnit);
   for (const t of txs) {
     const base = { tx: t.hash, time: t.time };
     // Koios reports no validity flag; an invalid transaction there shows only
@@ -258,6 +274,19 @@ export async function grantHistory(
       // a proposal leaves `next` as Some (d8799f...), an apply clears it.
       events.push({ kind: pendingIn(teamOut.datum) ? "team-proposed" : "team-applied", ...base });
     }
+    const releaseIn = t.inputs.find(isRelease);
+    const releaseOut = t.outputs.find(isRelease);
+    if (releaseIn?.datum && releaseOut?.datum) {
+      const before = readTranches(releaseIn.datum);
+      const after = readTranches(releaseOut.datum);
+      if (before && after) {
+        if (after.next !== null) {
+          events.push({ kind: "release-proposed", ...base, locked: after.next, releasing: after.locked - after.next });
+        } else {
+          events.push({ kind: "released", ...base, locked: after.locked, released: before.locked - after.locked });
+        }
+      }
+    }
   }
   return events;
 }
@@ -267,4 +296,47 @@ function pendingIn(datumHex: string): boolean {
   // None is d87a80 (Constr 1 []); the datum ends with nextApply then the array end.
   const body = datumHex.endsWith("ff") ? datumHex.slice(0, -2) : datumHex;
   return !body.endsWith("d87a80");
+}
+
+/**
+ * The release Settings datum, `Constr 0 [Tranches{locked}, next: Option<Tranches>, ...]`,
+ * read straight from its CBOR hex: what is locked now, and the announced value.
+ */
+export function readTranches(datumHex: string): { locked: bigint; next: bigint | null } | null {
+  let i = 0;
+  const take = (hex: string) => {
+    if (!datumHex.startsWith(hex, i)) throw new Error("unexpected");
+    i += hex.length;
+  };
+  const uint = (): bigint => {
+    const head = parseInt(datumHex.slice(i, i + 2), 16);
+    i += 2;
+    if (head >> 5 !== 0) throw new Error("not an unsigned int");
+    const info = head & 0x1f;
+    if (info < 24) return BigInt(info);
+    const bytes = { 24: 1, 25: 2, 26: 4, 27: 8 }[info];
+    if (!bytes) throw new Error("bad int");
+    const v = BigInt("0x" + datumHex.slice(i, i + bytes * 2));
+    i += bytes * 2;
+    return v;
+  };
+  const tranche = (): bigint => {
+    take("d8799f");
+    const v = uint();
+    take("ff");
+    return v;
+  };
+  try {
+    take("d8799f");
+    const locked = tranche();
+    let next: bigint | null = null;
+    if (datumHex.startsWith("d8799f", i)) {
+      take("d8799f");
+      next = tranche();
+      take("ff");
+    } else take("d87a80");
+    return { locked, next };
+  } catch {
+    return null;
+  }
 }

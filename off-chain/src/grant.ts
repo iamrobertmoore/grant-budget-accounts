@@ -115,8 +115,19 @@ export type GrantDeployment = {
   rules: GrantRules;
   /** The protocol (fees) this grant pays into. */
   protocol: ProtocolDeployment;
-  /** Transaction whose outputs 0 to 3 hold the wallet and spender scripts. */
+  /** Transaction whose outputs 0 to 3 (4 with tranches) hold the wallet and spender scripts. */
   refsTx: string;
+  /**
+   * Optional milestone tranches: part of the grant stays locked until the
+   * funder releases it. `seed` makes the funder's release Settings unique;
+   * `locked` is what was held back at opening (lovelace).
+   */
+  tranches?: {
+    seed: { txHash: string; outputIndex: number };
+    locked: number;
+    /** Transaction that launched the release Settings and holds the floor's reference script. */
+    refTx?: string;
+  };
 };
 
 export type GrantInput = {
@@ -133,6 +144,12 @@ const hashOf = (s: PlutusScript) => resolveScriptHash(s.code, s.version);
 
 function networkIdOf(network: NetworkInput): 0 | 1 {
   return networkConfig(network).networkId === 1 ? 1 : 0;
+}
+
+function trancheCode(): string {
+  const v = bundledBlueprint?.validators.find((x) => x.title === "tranche_floor.tranche_floor.withdraw");
+  if (!v) throw new Error("tranche_floor is not in the blueprint: build the on-chain component first");
+  return v.compiledCode;
 }
 
 function guardCode(): string {
@@ -184,6 +201,20 @@ export function teamScript(d: Pick<GrantDeployment, "teamSeed" | "funderKeyHash"
   });
 }
 
+/** The funder's release Settings: holds `Tranches { locked }`, funder-only, same delay as team changes. */
+export function releaseScript(d: Pick<GrantDeployment, "funderKeyHash" | "applyDelay"> & { tranches: NonNullable<GrantDeployment["tranches"]> }) {
+  return settingsScript({
+    seedUtxo: d.tranches.seed,
+    proposeAuth: key(d.funderKeyHash),
+    applyAuth: key(d.funderKeyHash),
+    applyDelay: d.applyDelay,
+    settingsTokenName: SETTINGS_TOKEN_NAME,
+  });
+}
+
+/** The `Tranches { locked }` value held in the release Settings. */
+export const tranchesToData = (locked: bigint | number) => mConStr0([Number(locked)]);
+
 /** Every script of a grant, derived from its deployment. */
 export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 1) {
   const team = teamScript(d);
@@ -206,6 +237,18 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
     maxSpend: d.rules.periodCap,
   });
   const payees = fullRecipientAllowListScript({ ...pin, allowed: d.rules.payees });
+  const release = d.tranches ? releaseScript({ ...d, tranches: d.tranches }) : null;
+  const releasePolicy = release ? hashOf(release) : null;
+  const floor: PlutusScript | null = releasePolicy
+    ? {
+        code: applyParamsToScript(
+          trancheCode(),
+          [credentialToData({ kind: "script", hash: walletHash }), GRANT_TOKEN_NAME, releasePolicy, SETTINGS_TOKEN_NAME],
+          "Mesh",
+        ),
+        version: "V3",
+      }
+    : null;
   return {
     team,
     teamPolicy,
@@ -217,14 +260,21 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
     walletHash,
     walletAddress: smartWalletScriptAddress(wallet, networkId),
     walletUnit: walletHash + GRANT_TOKEN_NAME,
-    spenders: [perPayment, perPeriod, payees],
+    spenders: floor ? [perPayment, perPeriod, payees, floor] : [perPayment, perPeriod, payees],
     /** Scripts published as reference scripts, in output order. */
     referenced: [wallet, perPayment, perPeriod, payees],
+    /** The floor spender (tranches only); its reference script sits in `tranches.refTx`. */
+    floor,
+    /** The funder's release Settings and the floor it feeds, when the grant has tranches. */
+    release,
+    releasePolicy,
+    releaseAddress: release ? settingsScriptAddress(release, networkId) : null,
     hashes: {
       perPayment: hashOf(perPayment),
       perPeriod: hashOf(perPeriod),
       payees: hashOf(payees),
       gate: hashOf(gate),
+      ...(floor ? { floor: hashOf(floor) } : {}),
     },
   };
 }
@@ -233,7 +283,7 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
 export type PeriodState = { period: number; accSpend: number };
 
 function walletDatum(
-  hashes: { perPayment: string; perPeriod: string; payees: string; gate: string },
+  hashes: { perPayment: string; perPeriod: string; payees: string; gate: string; floor?: string },
   period: PeriodState,
 ): WalletDatum {
   return {
@@ -241,6 +291,7 @@ function walletDatum(
       { scriptHash: hashes.perPayment, data: 0 },
       { scriptHash: hashes.perPeriod, data: spendingPeriodStateToData(period) },
       { scriptHash: hashes.payees, data: 0 },
+      ...(hashes.floor ? [{ scriptHash: hashes.floor, data: 0 }] : []),
     ],
     depositors: [{ scriptHash: hashes.gate, data: 0 }],
   };
@@ -318,6 +369,7 @@ export class Grant {
    *
    *   1. the team Settings (members and threshold), the admin guard's stake
    *      registration, and the wallet's one-shot seed at the holder address;
+   *      with tranches, then the funder's release Settings in its own;
    *   2. the wallet and spender scripts, published as reference scripts;
    *   3. the account itself: NFT, three rules, the deposit gate, the funding,
    *      and the protocol fee, which the admin guard enforces.
@@ -333,9 +385,11 @@ export class Grant {
       protocol: ProtocolDeployment;
       /** Lovelace the account starts with (the fee is paid on top). */
       lovelace: bigint;
+      /** Of `lovelace`, how much stays locked until the funder releases it. */
+      locked?: bigint;
       submit: (built: BuiltTx) => Promise<string>;
     },
-  ): Promise<{ grant: Grant; txs: string[]; fee: bigint }> {
+  ): Promise<{ grant: Grant; txs: string[]; mintTx: string; fee: bigint }> {
     const builder = new TxBuilder({ network: input.network, provider: input.provider });
     const networkId = networkIdOf(input.network);
     const { utxos, changeAddress } = await builder.readPayer(input.funder);
@@ -349,6 +403,15 @@ export class Grant {
       applyDelay: input.applyDelay,
     };
     const holder = holderAddress(basis, networkId);
+    const locked = input.locked ?? 0n;
+    if (locked < 0n || locked > input.lovelace) throw new Error("The locked part must be between 0 and the grant's amount");
+    const releaseSeed = locked > 0n ? utxos[1] : undefined;
+    if (locked > 0n && releaseSeed === undefined) {
+      throw new Error("A grant with tranches needs two UTxOs in the funder's wallet: send yourself a small amount first");
+    }
+    const tranches: GrantDeployment["tranches"] = releaseSeed
+      ? { seed: { txHash: releaseSeed.txHash, outputIndex: releaseSeed.outputIndex }, locked: Number(locked) }
+      : undefined;
 
     // 1. Team Settings, admin guard registration, wallet seed.
     const first = await builder.build(
@@ -379,9 +442,38 @@ export class Grant {
     if (!seedUtxo) throw new Error("The wallet seed did not appear at the holder address");
     const walletSeed: Seed = { txHash: seedUtxo.input.txHash, outputIndex: seedUtxo.input.outputIndex };
 
-    // 2. Reference scripts.
-    const draft = { ...basis, walletSeed, rules: input.rules };
+    const draft = { ...basis, walletSeed, rules: input.rules, ...(tranches ? { tranches } : {}) };
     const s = grantScripts(draft, networkId);
+
+    // 1b. With tranches: the funder's release Settings, holding what stays
+    // locked, and the floor's reference script. Its own transaction: the
+    // library's launch parts label their Settings output, so two launches
+    // cannot share one, and the reference scripts fill transaction 2.
+    const opening = [firstTx];
+    if (tranches && releaseSeed && s.floor) {
+      const release = await builder.build(
+        [
+          output({ address: holder, value: { lovelace: refLovelace(s.floor.code.length / 2) }, scriptRef: s.floor }),
+          withLovelace(
+            launchParts({
+              script: releaseScript({ ...basis, tranches }),
+              seedUtxo: toMeshUtxo(releaseSeed),
+              datum: { current: tranchesToData(locked), next: null, nextApply: null },
+              applyAuth: key(basis.funderKeyHash),
+              networkId,
+            }),
+            "settings",
+            TEAM_LOVELACE,
+          ),
+        ],
+        { payer: input.funder },
+      );
+      tranches.refTx = await input.submit(release);
+      opening.push(tranches.refTx);
+    }
+
+    // 2. Reference scripts.
+
     const refs = await builder.build(
       s.referenced.map((script) =>
         output({
@@ -426,7 +518,7 @@ export class Grant {
       { payer: input.funder },
     );
     const mintTx = await input.submit(mint);
-    return { grant, txs: [firstTx, refsTx, mintTx], fee };
+    return { grant, txs: [...opening, refsTx, mintTx], mintTx, fee };
   }
 
   /** A grant read back from its opening (mint) transaction's metadata. */
@@ -445,6 +537,8 @@ export class Grant {
       teamUnit: this.scripts.teamPolicy + SETTINGS_TOKEN_NAME,
       feeAddress: this.deployment.protocol.config.feeAddress,
       refundAddress: this.deployment.refundAddress,
+      releaseAddress: this.scripts.releaseAddress,
+      releaseUnit: this.scripts.releasePolicy ? this.scripts.releasePolicy + SETTINGS_TOKEN_NAME : null,
     };
   }
 
@@ -456,6 +550,13 @@ export class Grant {
       const u = utxos.find((x) => x.input.outputIndex === i);
       if (u) table.set(hashOf(script), u);
     });
+    const { floor } = this.scripts;
+    const floorTx = this.deployment.tranches?.refTx;
+    if (floor && floorTx) {
+      // Output 0 of the release transaction.
+      const u = (await this.input.provider.fetchUTxOs(floorTx)).find((x) => x.input.outputIndex === 0);
+      if (u) table.set(hashOf(floor), u);
+    }
     return table;
   }
 
@@ -476,6 +577,60 @@ export class Grant {
     const found = utxos.find((u) => u.output.amount.some((a) => a.unit === unit));
     if (!found) throw new Error(`Team settings not found at ${this.scripts.teamAddress}`);
     return inlineOnly(found);
+  }
+
+  /** The funder's release Settings UTxO (grants with tranches only). */
+  async releaseUtxo(): Promise<UTxO> {
+    const { releaseAddress, releasePolicy } = this.scripts;
+    if (!releaseAddress || !releasePolicy) throw new Error("This grant has no tranches");
+    const unit = releasePolicy + SETTINGS_TOKEN_NAME;
+    const found = (await this.input.provider.fetchAddressUTxOs(releaseAddress)).find((u) =>
+      u.output.amount.some((a) => a.unit === unit),
+    );
+    if (!found) throw new Error(`Release settings not found at ${releaseAddress}`);
+    return inlineOnly(found);
+  }
+
+  /** What is still locked, and any release the funder has announced. */
+  async tranches(): Promise<{ locked: bigint; pending: { locked: bigint; applyAfter: number } | null } | null> {
+    if (!this.scripts.release) return null;
+    return decodeReleaseSettings(await this.releaseUtxo()).view;
+  }
+
+  /**
+   * Announce a release: after the delay, only `locked` stays held back.
+   * Funder only. Returns the earliest time it can be applied.
+   */
+  async proposeRelease(funder: TxWallet, locked: bigint, now?: number): Promise<{ built: BuiltTx; applyAfter: number }> {
+    if (!this.scripts.release) throw new Error("This grant has no tranches");
+    const validFrom = now ?? (await chainTime(this.input.provider as IFetcher));
+    const utxo = await this.releaseUtxo();
+    const timing = { validFrom, applyDelay: this.deployment.applyDelay, ttlMs: PROPOSE_TTL_MS };
+    const parts = proposeParts({
+      ...timing,
+      script: this.scripts.release,
+      settingsUtxo: utxo,
+      datum: decodeReleaseSettings(utxo).datum,
+      newValue: tranchesToData(locked),
+      proposeAuth: key(this.deployment.funderKeyHash),
+    });
+    const built = await this.builder.build(parts, { payer: funder });
+    return { built, applyAfter: proposalTiming(timing).nextApply };
+  }
+
+  /** Apply an announced release (funder only, after the delay). */
+  async applyRelease(funder: TxWallet, now?: number): Promise<BuiltTx> {
+    if (!this.scripts.release) throw new Error("This grant has no tranches");
+    const validFrom = now ?? (await chainTime(this.input.provider as IFetcher));
+    const utxo = await this.releaseUtxo();
+    const parts = applyParts({
+      script: this.scripts.release,
+      settingsUtxo: utxo,
+      datum: decodeReleaseSettings(utxo).datum,
+      validFrom,
+      applyAuth: key(this.deployment.funderKeyHash),
+    });
+    return this.builder.build(parts, { payer: funder });
   }
 
   /** Lovelace held by the account. */
@@ -559,7 +714,8 @@ export class Grant {
       validFrom,
       validUntil,
     });
-    return this.builder.build(byReference(parts, await this.refs()), { payer: input.member });
+    const withFloor = this.scripts.release ? [parts, referenceInput({ utxo: await this.releaseUtxo() })] : parts;
+    return this.builder.build(byReference(withFloor, await this.refs()), { payer: input.member });
   }
 
   /**
@@ -680,6 +836,32 @@ export function decodeTeamSettings(utxo: UTxO): {
     datum: {
       current: walletConfigToData(current),
       next: pending ? walletConfigToData(pending.team) : null,
+      nextApply: pending ? pending.applyAfter : null,
+    },
+  };
+}
+
+/** The release Settings datum: what is locked now, and any announced release. */
+export function decodeReleaseSettings(utxo: UTxO): {
+  datum: SettingsDatum;
+  view: { locked: bigint; pending: { locked: bigint; applyAfter: number } | null };
+} {
+  const json = deserializeDatum<PlutusJson>(utxo.output.plutusData!);
+  const [cur, next, nextApply] = json.fields ?? [];
+  const lockedOf = (v: PlutusJson | undefined) => {
+    if (constrIndex(v) !== 0 || v?.fields?.[0]?.int === undefined) throw new Error("Release settings value is not Tranches");
+    return BigInt(v.fields[0].int);
+  };
+  const locked = lockedOf(cur);
+  const pending =
+    constrIndex(next) === 0 && constrIndex(nextApply) === 0
+      ? { locked: lockedOf(next!.fields![0]), applyAfter: Number(nextApply!.fields![0]!.int) }
+      : null;
+  return {
+    view: { locked, pending },
+    datum: {
+      current: tranchesToData(locked),
+      next: pending ? tranchesToData(pending.locked) : null,
       nextApply: pending ? pending.applyAfter : null,
     },
   };
