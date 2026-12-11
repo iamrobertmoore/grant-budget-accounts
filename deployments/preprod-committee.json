@@ -1,0 +1,25 @@
+{
+  "network": "preprod",
+  "teamAddress": "addr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k",
+  "teamKeyHash": "f26a1b184c4fc1b110da463fab262f821774552434c61fd5e6e92c4e",
+  "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
+  "committee": {
+    "keys": [
+      "6faacd71598bc83c7b861287b217ad2bd6ca472713d001ad7ae87e11",
+      "085ba7cf06459612ff476fc36b3d3edbc2d13978653c426988b9c271",
+      "8510a8668875f0a51fd3897ac2549f53a7c32133540152468725c90d"
+    ],
+    "required": 2
+  },
+  "mintTx": "4a6f24fd38a0512cc2bfe5ebce31d5586183fadab7aeedf5711c78b889c8612e",
+  "openTxs": [
+    "93cb2bfe0518a6bda523feec04e99e54923877cb52a6126c4cc10d6200c095d8",
+    "3fd9547295ac8f5100f8d993b3af185bb23e63c5fa59531d8b8bbce6f73d97f5",
+    "4a6f24fd38a0512cc2bfe5ebce31d5586183fadab7aeedf5711c78b889c8612e"
+  ],
+  "payment": "f8ffc1ec0e6e325580f19f08740af3729fd3b5bdc97e8f2088c8d63a9c7a8fef",
+  "notice": "aa8afdb3c8296d65ef107f6db6d27c85e98ae4c35057a3a2083c064208ff3a29",
+  "noticeApplyAfter": 1797005634000,
+  "noticeEnded": "282960d3a0e712964ec5de28798bafdb2fa97433e4cfd52fba8659e872b58f25",
+  "closed": "eeda8f64b7b4689c69bc11482e00b4b2d6ab3fa1d8083bc8205516d63adc7410"
+}

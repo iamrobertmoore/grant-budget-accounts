@@ -15,6 +15,7 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 
 ### App
 
+- A rule engine on the home, audit and attack pages: the grant account, its payees, and one gate per spending script, replaying the grant's real payments and refusals from the chain. Each refused attempt stops at the gate of the script that refused it; your own attempts go through the same gates.
 - Public audit page per grant, no wallet needed: budget, week against the cap, locked tranche, and every payment, refusal, team change and release, each linked to its transaction.
 - "Try to take this grant": a funded preprod grant with a published team key, and buttons that send real rule-breaking transactions, landed as invalid so the refusal is on record.
 - Open, pay and manage screens for CIP-30 wallets.
@@ -23,5 +24,5 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 ### Tests and CI
 
 - 44 Aiken tests, including property tests on the fee, the refund and the tranche floor.
-- 20 off-chain tests, four of them on a Yaci devnet: the full lifecycle, the threat list, milestone tranches and a committee funder.
+- 20 off-chain tests, four of them on a Yaci devnet: the full lifecycle, the threat list, milestone tranches and a committee funder. Each refusal must name the hash of the script that refused it.
 - CI runs `just build` and `just test` with a real devnet on every push.
