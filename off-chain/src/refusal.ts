@@ -1,4 +1,4 @@
-import { deserializeTx, OfflineEvaluatorScalus, RedeemerTag } from "@meshsdk/core-cst";
+import { deserializeTx, OfflineEvaluatorScalus, RedeemerTag, Serialization, TxCBOR } from "@meshsdk/core-cst";
 import type { IEvaluator, IFetcher } from "@meshsdk/core";
 
 // For demonstrations only: a transaction the scripts refuse is normally caught
@@ -44,4 +44,22 @@ export function refusalEvaluator(fetcher: IFetcher): IEvaluator & { last: Refusa
     },
   };
   return self;
+}
+
+/**
+ * Mark a signed transaction "scripts expected to fail" (is_valid = false).
+ * The flag sits outside the body, so the id and the signatures still hold.
+ * A node accepts such a transaction only if a script really fails: then it
+ * goes into a block with its collateral taken and nothing else happening,
+ * a permanent, public record that the chain refused it. If every script
+ * passes, the node rejects it and nothing is spent.
+ */
+export function markInvalid(signedCbor: string): string {
+  const tx = Serialization.Transaction.fromCbor(TxCBOR(signedCbor));
+  const prefix = `84${tx.body().toCbor()}${tx.witnessSet().toCbor()}`;
+  const flag = signedCbor.slice(prefix.length, prefix.length + 2);
+  if (!signedCbor.startsWith(prefix) || flag !== "f5") {
+    throw new Error("Unexpected transaction layout: cannot mark it invalid");
+  }
+  return `${prefix}f4${signedCbor.slice(prefix.length + 2)}`;
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { decodeTeamSettings, Grant, keyHashOf } from "./grant.js";
 import { launchProtocol } from "./protocol.js";
-import { refusalEvaluator } from "./refusal.js";
+import { markInvalid, refusalEvaluator } from "./refusal.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 
 // The grant lifecycle on a local Yaci devnet, end to end. Each rejection here
@@ -158,6 +158,22 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     expect(evaluator.last?.reason).toMatch(/failed/);
     const nodeSaid = await submit(overCap).then(() => "accepted", (e) => String((e as Error).message));
     expect(nodeSaid).toMatch(/ledger refused/);
+
+    // And on chain for good: marked "a script fails", it lands in a block with
+    // only the attacker's collateral taken. The grant is untouched.
+    const held = await grant.balance();
+    const payeeAfterPayments = await lovelaceAt(payee.address);
+    const leadBefore = await lovelaceAt(lead.address);
+    const attempt = await attacker.pay({ member: lead.wallet, signers: [leadKey], payee: payee.address, lovelace: 25n * ADA });
+    await attempt.sign();
+    const invalidTx = await provider.submitTx(markInvalid(attempt.signedTx!));
+    expect(invalidTx).toBe(attempt.txHash);
+    for (let i = 0; i < 60 && (await lovelaceAt(lead.address)) === leadBefore; i++) await wait(1000);
+    const collateralTaken = leadBefore - (await lovelaceAt(lead.address));
+    expect(collateralTaken).toBeGreaterThan(0n);
+    expect(collateralTaken).toBeLessThan(10n * ADA);
+    expect(await grant.balance()).toBe(held);
+    expect(await lovelaceAt(payee.address)).toBe(payeeAfterPayments);
 
     // 6. Close: a refund sent anywhere but the funder is refused...
     await expect(grant.close(funder.wallet, { refundTo: lead.address })).rejects.toThrow();
