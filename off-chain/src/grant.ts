@@ -4,6 +4,7 @@ import {
   type BuiltTx,
   deserializeDatum,
   guard,
+  metadata,
   type IEvaluator,
   type IFetcher,
   mConStr0,
@@ -53,6 +54,7 @@ import {
 
 import { bundledBlueprint } from "./blueprint.generated.js";
 import type { GiftCardProvider } from "./contract.js";
+import { type ChainReader, GRANT_METADATA_LABEL, grantRecord, readGrantRecord } from "./history.js";
 import { keyHashOf } from "./keys.js";
 import { mapParts, withLovelace } from "./parts.js";
 import { configOf, feeOwed, feePaid, type ProtocolDeployment, protocolRef, readProtocol } from "./protocol.js";
@@ -415,6 +417,8 @@ export class Grant {
             input.lovelace,
           ),
           guard.pubKey({ keyHash: basis.funderKeyHash }),
+          // The grant describes itself: its audit page needs only this tx's hash.
+          metadata({ metadataLabel: GRANT_METADATA_LABEL, value: grantRecord(grant.deployment) }),
           referenceInput({ utxo: protocolUtxo }),
           output({ address: configOf(input.protocol).feeAddress, value: { lovelace: fee } }),
         ],
@@ -424,6 +428,25 @@ export class Grant {
     );
     const mintTx = await input.submit(mint);
     return { grant, txs: [firstTx, refsTx, mintTx], fee };
+  }
+
+  /** A grant read back from its opening (mint) transaction's metadata. */
+  static async fromChain(input: GrantInput, reader: ChainReader, mintTx: string): Promise<Grant> {
+    const deployment = await readGrantRecord(reader, mintTx);
+    if (!deployment) throw new Error(`${mintTx} is not a grant's opening transaction`);
+    return new Grant({ ...input, deployment });
+  }
+
+  /** Where this grant's history lives, for `grantHistory`. */
+  where() {
+    return {
+      walletAddress: this.scripts.walletAddress,
+      walletUnit: this.scripts.walletUnit,
+      teamAddress: this.scripts.teamAddress,
+      teamUnit: this.scripts.teamPolicy + SETTINGS_TOKEN_NAME,
+      feeAddress: this.deployment.protocol.config.feeAddress,
+      refundAddress: this.deployment.refundAddress,
+    };
   }
 
   /** The reference-script UTxOs, by script hash. */

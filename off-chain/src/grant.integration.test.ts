@@ -5,6 +5,7 @@ import { type BuiltTx, MeshWallet, YaciProvider } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { decodeTeamSettings, Grant, keyHashOf } from "./grant.js";
+import { blockfrostReader, grantHistory } from "./history.js";
 import { launchProtocol } from "./protocol.js";
 import { markInvalid, refusalEvaluator } from "./refusal.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
@@ -94,7 +95,7 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
 
     // Open: team = the lead alone; rules = 20 ADA per payment, 30 ADA a week,
     // only the payee (and the lead's own change address) may receive.
-    const { grant } = await Grant.open({
+    const { grant, txs } = await Grant.open({
       ...input,
       funder: funder.wallet,
       team: { members: [leadKey], threshold: 1 },
@@ -190,6 +191,13 @@ async function newWallet(provider: YaciProvider, topups: string[]) {
     const gained = sum(await provider.fetchAddressUTxOs(funder.address)) - sum(before);
     // Remainder back, less the network fee, plus the four script deposits.
     expect(gained).toBeGreaterThan(remainder - 2n * ADA);
+    // The public record: the grant rebuilt from its opening transaction alone.
+    const reader = blockfrostReader(indexerUrl);
+    const rebuilt = await Grant.fromChain({ provider, network }, reader, txs[2]!);
+    expect(rebuilt.scripts.walletAddress).toBe(grant.scripts.walletAddress);
+    const kinds = (await grantHistory(reader, rebuilt.where(), [invalidTx])).map((e) => e.kind);
+    expect(kinds.join(" ")).toBe(["opened", "topped-up", "paid", "paid", "team-proposed", "team-applied", "refused", "closed"].join(" "));
+
     // 7. Reclaim the reference-script and seed-holder deposits.
     await waitForTx(provider, await submit(await grant.reclaim(funder.wallet)));
     expect(await lovelaceAt(grant.scripts.holder)).toBe(0n);

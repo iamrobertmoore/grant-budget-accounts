@@ -1,0 +1,259 @@
+import type { GrantDeployment } from "./grant.js";
+
+// Reading a grant back from the chain alone, for the public audit page: its
+// deployment from the opening transaction's metadata, then every transaction
+// that touched the account or its team. Two backends: Koios (the public
+// default) and any Blockfrost-compatible API (Blockfrost, Demeter, the Yaci
+// devnet). Plain fetch, so it runs in a browser as it does in Node.
+
+/** Metadata label of the grant record written at opening. */
+export const GRANT_METADATA_LABEL = 7182;
+
+const CHUNK = 64;
+
+/** A deployment as transaction metadata: JSON cut into 64-byte strings. */
+export function grantRecord(d: GrantDeployment): { v: number; d: string[] } {
+  const json = JSON.stringify(d);
+  const chunks: string[] = [];
+  let rest = json;
+  while (rest.length > 0) {
+    // Cut by bytes: payee addresses are ASCII, but stay safe for any text.
+    let n = Math.min(CHUNK, rest.length);
+    while (new TextEncoder().encode(rest.slice(0, n)).length > CHUNK) n--;
+    chunks.push(rest.slice(0, n));
+    rest = rest.slice(n);
+  }
+  return { v: 1, d: chunks };
+}
+
+export function parseGrantRecord(value: unknown): GrantDeployment | null {
+  const v = value as { v?: number; d?: unknown };
+  if (!v || v.v !== 1 || !Array.isArray(v.d) || !v.d.every((s) => typeof s === "string")) return null;
+  try {
+    return JSON.parse((v.d as string[]).join("")) as GrantDeployment;
+  } catch {
+    return null;
+  }
+}
+
+export type TxSide = { address: string; lovelace: bigint; units: string[]; datum?: string };
+
+export type TxView = {
+  hash: string;
+  /** POSIX seconds. */
+  time: number;
+  /** Block height and position in the block: the chain's order. */
+  block: number;
+  index: number;
+  /** false: a script failed, only the collateral was taken. */
+  valid: boolean;
+  inputs: TxSide[];
+  outputs: TxSide[];
+};
+
+export interface ChainReader {
+  /** Hashes of transactions touching `address`, oldest first. */
+  addressTxs(address: string): Promise<string[]>;
+  tx(hash: string): Promise<TxView>;
+  metadata(hash: string): Promise<Record<string, unknown>>;
+}
+
+const sumLovelace = (amount: { unit: string; quantity: string }[] | null) =>
+  BigInt((amount ?? []).find((a) => a.unit === "lovelace")?.quantity ?? "0");
+
+/** A Blockfrost-compatible API: Blockfrost (with its project id), Demeter, Yaci Store. */
+export function blockfrostReader(baseUrl: string, projectId?: string): ChainReader {
+  const base = baseUrl.replace(/\/$/, "");
+  // biome-ignore lint: JSON from the API
+  const get = async (path: string): Promise<any> => {
+    const r = await fetch(`${base}/${path}`, { headers: projectId ? { project_id: projectId } : {} });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return r.json();
+  };
+  type BfSide = { address: string; amount: { unit: string; quantity: string }[] | null; collateral?: boolean; inline_datum?: string | null };
+  const side = (s: BfSide): TxSide => ({
+    address: s.address,
+    lovelace: sumLovelace(s.amount),
+    units: (s.amount ?? []).filter((a) => a.unit !== "lovelace").map((a) => a.unit),
+    datum: s.inline_datum ?? undefined,
+  });
+  return {
+    async addressTxs(address) {
+      const out: string[] = [];
+      for (let page = 1; page < 50; page++) {
+        const rows = ((await get(`addresses/${address}/transactions?order=asc&count=100&page=${page}`)) ?? []) as { tx_hash: string }[];
+        out.push(...rows.map((r) => r.tx_hash));
+        if (rows.length < 100) break;
+      }
+      return [...new Set(out)];
+    },
+    async tx(hash) {
+      const [info, utxos] = await Promise.all([get(`txs/${hash}`), get(`txs/${hash}/utxos`)]);
+      if (!info || !utxos) throw new Error(`tx ${hash} not found`);
+      return {
+        hash,
+        time: Number(info.block_time ?? 0),
+        block: Number(info.block_height),
+        index: Number(info.index ?? 0),
+        // Blockfrost says valid_contract: false; Yaci Store says invalid: true.
+        valid: info.valid_contract !== false && info.invalid !== true,
+        inputs: (utxos.inputs as BfSide[]).filter((i) => !i.collateral).map(side),
+        outputs: (utxos.outputs as BfSide[]).filter((o) => !o.collateral).map(side),
+      };
+    },
+    async metadata(hash) {
+      const rows = ((await get(`txs/${hash}/metadata`)) ?? []) as { label: string; json_metadata: unknown }[];
+      return Object.fromEntries(rows.map((r) => [String(r.label), r.json_metadata]));
+    },
+  };
+}
+
+/** Koios (public tier without a token). `network`: preprod, preview or mainnet. */
+export function koiosReader(network: string, token?: string): ChainReader {
+  const host = network === "mainnet" ? "api" : network;
+  const base = `https://${host}.koios.rest/api/v1`;
+  // biome-ignore lint: JSON from the API
+  const post = async (path: string, body: unknown): Promise<any> => {
+    const r = await fetch(`${base}/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return r.json();
+  };
+  type KSide = {
+    payment_addr: { bech32: string };
+    value: string;
+    asset_list?: { policy_id: string; asset_name: string | null }[] | null;
+    inline_datum?: { bytes: string } | null;
+  };
+  const side = (s: KSide): TxSide => ({
+    address: s.payment_addr.bech32,
+    lovelace: BigInt(s.value),
+    units: (s.asset_list ?? []).map((a) => a.policy_id + (a.asset_name ?? "")),
+    datum: s.inline_datum?.bytes ?? undefined,
+  });
+  const cache = new Map<string, Promise<Record<string, unknown>>>();
+  const info = (hash: string) => {
+    if (!cache.has(hash)) {
+      cache.set(
+        hash,
+        post("tx_info", { _tx_hashes: [hash], _inputs: true, _metadata: true, _assets: true, _withdrawals: false, _certs: false, _scripts: false, _bytecode: false })
+          .then((rows: Record<string, unknown>[]) => {
+            if (!rows[0]) throw new Error(`tx ${hash} not found`);
+            return rows[0];
+          }),
+      );
+    }
+    return cache.get(hash)!;
+  };
+  return {
+    async addressTxs(address) {
+      const rows = (await post("address_txs", { _addresses: [address] })) as { tx_hash: string; block_time: number }[];
+      return [...rows].sort((a, b) => a.block_time - b.block_time).map((r) => r.tx_hash);
+    },
+    async tx(hash) {
+      const t = (await info(hash)) as {
+        block_time: number;
+        block_height: number;
+        tx_block_index?: number;
+        valid_contract?: boolean;
+        inputs: KSide[];
+        outputs: KSide[];
+      };
+      return {
+        hash,
+        time: Number(t.block_time),
+        block: Number(t.block_height),
+        index: Number(t.tx_block_index ?? 0),
+        valid: t.valid_contract !== false,
+        inputs: t.inputs.map(side),
+        outputs: t.outputs.map(side),
+      };
+    },
+    async metadata(hash) {
+      return (((await info(hash)) as { metadata?: Record<string, unknown> }).metadata ?? {}) as Record<string, unknown>;
+    },
+  };
+}
+
+/** The deployment a grant's opening transaction recorded, or null. */
+export async function readGrantRecord(reader: ChainReader, mintTx: string): Promise<GrantDeployment | null> {
+  const meta = await reader.metadata(mintTx);
+  return parseGrantRecord(meta[String(GRANT_METADATA_LABEL)]);
+}
+
+export type GrantEvent =
+  | { kind: "opened"; tx: string; time: number; lovelace: bigint; fee: bigint }
+  | { kind: "topped-up"; tx: string; time: number; lovelace: bigint; fee: bigint }
+  | { kind: "paid"; tx: string; time: number; lovelace: bigint; to: string; balance: bigint }
+  | { kind: "refused"; tx: string; time: number }
+  | { kind: "team-proposed"; tx: string; time: number }
+  | { kind: "team-applied"; tx: string; time: number }
+  | { kind: "closed"; tx: string; time: number; refunded: bigint; to: string };
+
+/**
+ * Every event of a grant, in chain order, from the transactions that touched
+ * its account and its team Settings. Pass `refused` (hashes of transactions
+ * that landed with is_valid = false) to include them: an invalid transaction
+ * moves only its collateral, so indexers do not list it under the account.
+ */
+export async function grantHistory(
+  reader: ChainReader,
+  where: { walletAddress: string; walletUnit: string; teamAddress: string; teamUnit: string; feeAddress: string; refundAddress: string },
+  refused: string[] = [],
+): Promise<GrantEvent[]> {
+  const [walletTxs, teamTxs] = await Promise.all([
+    reader.addressTxs(where.walletAddress),
+    reader.addressTxs(where.teamAddress),
+  ]);
+  const hashes = [...new Set([...walletTxs, ...teamTxs, ...refused])];
+  const txs = (await Promise.all(hashes.map((h) => reader.tx(h)))).sort((a, b) => a.block - b.block || a.index - b.index);
+  const events: GrantEvent[] = [];
+  const isAccount = (s: TxSide) => s.address === where.walletAddress && s.units.includes(where.walletUnit);
+  const isTeam = (s: TxSide) => s.address === where.teamAddress && s.units.includes(where.teamUnit);
+  for (const t of txs) {
+    const base = { tx: t.hash, time: t.time };
+    if (!t.valid) {
+      events.push({ kind: "refused", ...base });
+      continue;
+    }
+    const before = t.inputs.filter(isAccount).reduce((n, s) => n + s.lovelace, 0n);
+    const after = t.outputs.filter(isAccount).reduce((n, s) => n + s.lovelace, 0n);
+    const fee = t.outputs.filter((s) => s.address === where.feeAddress).reduce((n, s) => n + s.lovelace, 0n);
+    const hadAccount = t.inputs.some(isAccount);
+    const hasAccount = t.outputs.some(isAccount);
+    if (!hadAccount && hasAccount) events.push({ kind: "opened", ...base, lovelace: after, fee });
+    else if (hadAccount && !hasAccount) {
+      const refund = t.outputs.filter((s) => s.address === where.refundAddress).reduce((n, s) => n + s.lovelace, 0n);
+      // grant_guard admits a close only with the whole balance refunded. An
+      // account consumed without that refund is an invalid transaction whose
+      // indexer did not flag it (Yaci Store lists its inputs, not its outputs).
+      if (refund >= before) events.push({ kind: "closed", ...base, refunded: before, to: where.refundAddress });
+      else events.push({ kind: "refused", ...base });
+    } else if (hadAccount && after > before) events.push({ kind: "topped-up", ...base, lovelace: after - before, fee });
+    else if (hadAccount && after < before) {
+      const spent = before - after;
+      const others = t.outputs.filter((s) => s.address !== where.walletAddress);
+      const payout = others.find((s) => s.lovelace === spent) ?? others[0];
+      events.push({ kind: "paid", ...base, lovelace: spent, to: payout?.address ?? "", balance: after });
+    }
+    const teamIn = t.inputs.some(isTeam);
+    const teamOut = t.outputs.find(isTeam);
+    if (teamIn && teamOut?.datum) {
+      // SettingsDatum = Constr 0 [current, next: Option, nextApply: Option]:
+      // a proposal leaves `next` as Some (d8799f...), an apply clears it.
+      events.push({ kind: pendingIn(teamOut.datum) ? "team-proposed" : "team-applied", ...base });
+    }
+  }
+  return events;
+}
+
+/** Does a SettingsDatum (CBOR hex) hold a pending change? Its last field is Some/None. */
+function pendingIn(datumHex: string): boolean {
+  // None is d87a80 (Constr 1 []); the datum ends with nextApply then the array end.
+  const body = datumHex.endsWith("ff") ? datumHex.slice(0, -2) : datumHex;
+  return !body.endsWith("d87a80");
+}
