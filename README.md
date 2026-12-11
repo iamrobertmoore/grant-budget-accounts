@@ -26,9 +26,9 @@ just clean    # Remove build artifacts
 
 ## Development
 
-`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
+`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev`: a watch mode, a local devnet or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
 
-When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically; with no local devnet it falls back to Demeter's Blockfrost-compatible API (needs `DEMETER_API_KEY`). You never wire this by hand — it follows the presence of `INDEXER_URL` in `.env`.
+When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically. With no local devnet it uses a public provider: Demeter if `DEMETER_API_KEY` is set, then Blockfrost if `BLOCKFROST_API_KEY` is set, otherwise keyless [Koios](https://koios.rest). You never wire this by hand: it follows the presence of `INDEXER_URL` in `.env`.
 
 ## On-chain: Aiken
 
@@ -72,9 +72,22 @@ just test-integration
 
 ## Network
 
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](.env) — which every component reads at runtime. This project is generated for **preview**:
+The active network is `CARDANO_NETWORK` in [`.env`](.env), which every component reads at runtime. It is set to **preprod**:
 
 ```bash
-CARDANO_NETWORK=preview
+CARDANO_NETWORK=preprod
 ```
-To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
+
+Change that one line to `preview`, `preprod` or `mainnet` to switch. Public networks need no API key: the off-chain component falls back to keyless Koios. Put the wallet's `MNEMONIC` in `off-chain/.env.local`, which git ignores (see [`off-chain/.env.example`](off-chain/.env.example)).
+
+## Preprod deployment
+
+The library's Settings contract, unmodified, is live on preprod. The deployment parameters are in [`off-chain/settings.json`](off-chain/settings.json).
+
+| | |
+|---|---|
+| Launch transaction | [`22c4a476…0be243`](https://preprod.cexplorer.io/tx/22c4a476830dc615a0657564a1b2a557c0f595bbfc4a744e1696ab656f0be243) |
+| Settings script address | [`addr_test1wz52j5yfx6zll9yvd2gfev0dgzcrm5km7lfc8tynqdr6tfc6ks02s`](https://preprod.cexplorer.io/address/addr_test1wz52j5yfx6zll9yvd2gfev0dgzcrm5km7lfc8tynqdr6tfc6ks02s) |
+| Settings NFT policy ID | `a8a950893685ff948c6a909cb1ed40b03dd2dbf7d383ac930347a5a7` |
+| Settings NFT name | `settings` (`73657474696e6773`) |
+| Initial state | `pause_protocol = false`, apply delay 0 |
