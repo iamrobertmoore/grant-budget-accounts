@@ -1,0 +1,182 @@
+//// Grant budget accounts: the rules our own validator adds around a library
+//// Smart wallet. The wallet, its spender scripts and both Settings instances
+//// are the unmodified contracts-library; this module only decides
+////
+////   - the protocol fee, owed whenever lovelace enters a grant account
+////     (at funding, and on every later deposit), and
+////   - the refund, owed to the funder's refund address when an account closes.
+////
+//// A grant account is any UTxO at `Script(h)` holding the token `(h, "GRANT")`.
+//// Every check sums over all grant accounts touched by the transaction, so one
+//// fee or refund output can never be counted for two accounts.
+
+use aiken/collection/list
+use aiken/collection/pairs
+use cardano/address.{Address, Script}
+use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
+use cardano/transaction.{Input, Output, Spend, Transaction}
+use contracts_library/settings/utils.{get_settings_datum}
+use contracts_library/smart_wallet/types.{
+  Close, Deposit, SpendRedeemer, UpdatePermissions,
+}
+
+/// Asset name of every grant account's NFT: "GRANT".
+pub const grant_token_name: AssetName = "GRANT"
+
+/// The protocol-wide configuration, held as `current` in a library Settings
+/// instance (located by its NFT, whose policy is a validator parameter).
+pub type GrantProtocol {
+  /// Where fees are paid.
+  fee_address: Address,
+  /// Lovelace owed once per grant, when it is opened.
+  flat_fee: Int,
+  /// Basis points owed on every lovelace that enters a grant account.
+  fee_bps: Int,
+  /// While True, no grant can be opened or funded.
+  paused: Bool,
+}
+
+/// The grant account policy of an output, if it is one.
+pub fn account_policy(output: Output) -> Option<PolicyId> {
+  when output.address.payment_credential is {
+    Script(h) ->
+      if quantity_of(output.value, h, grant_token_name) == 1 {
+        Some(h)
+      } else {
+        None
+      }
+    _ -> None
+  }
+}
+
+fn spend_redeemer(tx: Transaction, input: Input) -> Option<SpendRedeemer> {
+  when pairs.get_first(tx.redeemers, Spend(input.output_reference)) is {
+    Some(r) -> {
+      let data: Data = r
+      if data is SpendRedeemer {
+        Some(data)
+      } else {
+        None
+      }
+    }
+    None -> None
+  }
+}
+
+/// Lovelace in the grant account output of policy `h`, or 0.
+fn account_output_lovelace(tx: Transaction, h: PolicyId) -> Int {
+  when list.find(tx.outputs, fn(o) { account_policy(o) == Some(h) }) is {
+    Some(o) -> lovelace_of(o.value)
+    None -> 0
+  }
+}
+
+/// What the transaction does to grant accounts, summed.
+pub type Activity {
+  /// Accounts opened (their NFT minted).
+  opened: Int,
+  /// Lovelace placed in newly opened accounts.
+  opened_lovelace: Int,
+  /// Lovelace added to existing accounts by deposits.
+  deposited: Int,
+  /// Lovelace held by accounts being closed.
+  closing: Int,
+  /// An account is being reconfigured (always refused).
+  reconfigured: Bool,
+}
+
+pub fn activity(tx: Transaction) -> Activity {
+  let opened_policies =
+    tx.mint
+      |> assets.policies
+      |> list.filter(
+          fn(h) { quantity_of(tx.mint, h, grant_token_name) == 1 },
+        )
+  let opened = list.length(opened_policies)
+  let opened_lovelace =
+    list.foldl(
+      opened_policies,
+      0,
+      fn(h, acc) { acc + account_output_lovelace(tx, h) },
+    )
+  list.foldl(
+    tx.inputs,
+    Activity {
+      opened,
+      opened_lovelace,
+      deposited: 0,
+      closing: 0,
+      reconfigured: False,
+    },
+    fn(input, acc) {
+      when account_policy(input.output) is {
+        None -> acc
+        Some(h) ->
+          when spend_redeemer(tx, input) is {
+            Some(Deposit { .. }) -> {
+              let added =
+                account_output_lovelace(tx, h) - lovelace_of(input.output.value)
+              Activity { ..acc, deposited: acc.deposited + added }
+            }
+            Some(Close) ->
+              Activity {
+                ..acc,
+                closing: acc.closing + lovelace_of(input.output.value),
+              }
+            Some(UpdatePermissions { .. }) ->
+              Activity { ..acc, reconfigured: True }
+            _ -> acc
+          }
+      }
+    },
+  )
+}
+
+/// Lovelace paid to `address` by the transaction's outputs.
+pub fn paid_to(tx: Transaction, address: Address) -> Int {
+  list.foldl(
+    tx.outputs,
+    0,
+    fn(o, acc) {
+      if o.address == address {
+        acc + lovelace_of(o.value)
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+/// The fee owed for this activity.
+pub fn fee_owed(p: GrantProtocol, a: Activity) -> Int {
+  a.opened * p.flat_fee + ( a.opened_lovelace + a.deposited ) * p.fee_bps / 10_000
+}
+
+/// Read the protocol configuration from its Settings reference input.
+pub fn read_protocol(
+  tx: Transaction,
+  policy: PolicyId,
+  name: AssetName,
+) -> GrantProtocol {
+  let datum = get_settings_datum(tx, policy, name)
+  expect p: GrantProtocol = datum.current
+  p
+}
+
+/// Money entering grant accounts: the protocol is live and its fee is paid.
+pub fn fee_rule(p: GrantProtocol, a: Activity, tx: Transaction) -> Bool {
+  let entering = a.opened > 0 || a.deposited > 0
+  !entering || !p.paused && paid_to(tx, p.fee_address) >= fee_owed(p, a)
+}
+
+/// Accounts closing: the refund address receives at least what they held.
+pub fn refund_rule(a: Activity, refund: Address, tx: Transaction) -> Bool {
+  a.closing == 0 || paid_to(tx, refund) >= a.closing
+}
+
+/// Was any grant account NFT burned by this transaction?
+pub fn closes_an_account(tx: Transaction) -> Bool {
+  tx.mint
+    |> assets.policies
+    |> list.any(fn(h) { quantity_of(tx.mint, h, grant_token_name) < 0 })
+}

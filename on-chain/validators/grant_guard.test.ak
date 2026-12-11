@@ -1,0 +1,331 @@
+//// Tests for grant_guard, our own validator. Each `fail` test is an attack an
+//// auditor would try first; each control is the honest transaction it is a
+//// variant of, so a fixture mistake cannot make an attack test pass.
+
+use cardano/address.{Address, Credential, Script, VerificationKey, from_script,
+  from_verification_key}
+use cardano/assets.{add, from_lovelace, zero}
+use cardano/certificate.{RegisterCredential, UnregisterCredential}
+use cardano/transaction.{
+  InlineDatum, Input, NoDatum, Output, OutputReference, Spend, Transaction,
+  placeholder,
+}
+use contracts_library/settings/types.{SettingsDatum} as settings_types
+use contracts_library/smart_wallet/types.{
+  Close, Deposit, SpendRedeemer, UpdatePermissions,
+}
+use grant.{GrantProtocol, grant_token_name}
+use grant_guard.{Admin, DepositGate, Role}
+
+// ---------------------------------------------------------------- fixtures
+
+const funder_key = #"f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0"
+
+const other_key = #"0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+
+const fee_key = #"fefefefefefefefefefefefefefefefefefefefefefefefefefefefe"
+
+const account = #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+
+const account_b = #"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+
+const protocol_policy =
+  #"c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+
+const forged_policy = #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+
+const protocol_name = "settings"
+
+const ada = 1_000_000
+
+fn funder() -> Credential {
+  VerificationKey(funder_key)
+}
+
+fn refund() -> Address {
+  from_verification_key(funder_key)
+}
+
+fn fee_address() -> Address {
+  from_verification_key(fee_key)
+}
+
+fn nonce() -> OutputReference {
+  OutputReference { transaction_id: #"", output_index: 0 }
+}
+
+fn ref(i: Int) -> OutputReference {
+  OutputReference {
+    transaction_id: #"0000000000000000000000000000000000000000000000000000000000000000",
+    output_index: i,
+  }
+}
+
+/// 2 ADA per grant plus 1% of everything paid in.
+fn protocol(paused: Bool) -> GrantProtocol {
+  GrantProtocol {
+    fee_address: fee_address(),
+    flat_fee: 2 * ada,
+    fee_bps: 100,
+    paused,
+  }
+}
+
+fn protocol_input(policy: ByteArray, paused: Bool) -> Input {
+  let current: Data = protocol(paused)
+  Input {
+    output_reference: ref(99),
+    output: Output {
+      address: from_script(policy),
+      value: from_lovelace(2 * ada) |> add(policy, protocol_name, 1),
+      datum: InlineDatum(SettingsDatum { current, next: None, next_apply: None }),
+      reference_script: None,
+    },
+  }
+}
+
+fn account_output(h: ByteArray, lovelace: Int) -> Output {
+  Output {
+    address: from_script(h),
+    value: from_lovelace(lovelace) |> add(h, grant_token_name, 1),
+    datum: NoDatum,
+    reference_script: None,
+  }
+}
+
+fn pay(address: Address, lovelace: Int) -> Output {
+  Output {
+    address,
+    value: from_lovelace(lovelace),
+    datum: NoDatum,
+    reference_script: None,
+  }
+}
+
+fn base(signers: List<ByteArray>) -> Transaction {
+  Transaction {
+    ..placeholder,
+    reference_inputs: [protocol_input(protocol_policy, False)],
+    extra_signatories: signers,
+  }
+}
+
+/// Open one grant holding `lovelace`, paying `fee` to the fee address.
+fn open_tx(lovelace: Int, fee: Int) -> Transaction {
+  Transaction {
+    ..base([funder_key]),
+    mint: zero |> add(account, grant_token_name, 1),
+    outputs: [account_output(account, lovelace), pay(fee_address(), fee)],
+  }
+}
+
+fn spending(h: ByteArray, i: Int, lovelace: Int) -> Input {
+  Input { output_reference: ref(i), output: account_output(h, lovelace) }
+}
+
+fn with_redeemer(
+  tx: Transaction,
+  i: Int,
+  r: SpendRedeemer,
+) -> Transaction {
+  let data: Data = r
+  Transaction { ..tx, redeemers: [Pair(Spend(ref(i)), data), ..tx.redeemers] }
+}
+
+/// Deposit `added` into an account holding 100 ADA, paying `fee`.
+fn deposit_tx(added: Int, fee: Int) -> Transaction {
+  Transaction {
+    ..base([]),
+    inputs: [spending(account, 0, 100 * ada)],
+    outputs: [account_output(account, 100 * ada + added), pay(fee_address(), fee)],
+  }
+    |> with_redeemer(0, Deposit { out_ix: 0 })
+}
+
+/// Close an account holding 70 ADA, sending `refunded` to the refund address.
+fn close_tx(signers: List<ByteArray>, refunded: Int) -> Transaction {
+  Transaction {
+    ..base(signers),
+    inputs: [spending(account, 0, 70 * ada)],
+    mint: zero |> add(account, grant_token_name, -1),
+    outputs: [pay(refund(), refunded)],
+  }
+    |> with_redeemer(0, Close)
+}
+
+fn run(role: Role, tx: Transaction) -> Bool {
+  grant_guard.grant_guard.withdraw(
+    role,
+    funder(),
+    refund(),
+    nonce(),
+    protocol_policy,
+    protocol_name,
+    Void,
+    Script(#"00"),
+    tx,
+  )
+}
+
+// ------------------------------------------------------------------- opening
+
+test open_pays_flat_fee_plus_one_percent() {
+  // 100 ADA: 2 ADA flat + 1 ADA (1%).
+  run(Admin, open_tx(100 * ada, 3 * ada))
+}
+
+test open_fee_short_by_one_lovelace() fail {
+  run(Admin, open_tx(100 * ada, 3 * ada - 1))
+}
+
+test open_without_fee_output() fail {
+  let tx = open_tx(100 * ada, 0)
+  run(Admin, Transaction { ..tx, outputs: [account_output(account, 100 * ada)] })
+}
+
+test open_without_funder_signature() fail {
+  run(Admin, Transaction { ..open_tx(100 * ada, 3 * ada), extra_signatories: [] })
+}
+
+test open_while_paused() fail {
+  run(
+    Admin,
+    Transaction {
+      ..open_tx(100 * ada, 3 * ada),
+      reference_inputs: [protocol_input(protocol_policy, True)],
+    },
+  )
+}
+
+test open_with_forged_protocol_settings() fail {
+  // A look-alike Settings UTxO under another policy, claiming zero fees.
+  run(
+    Admin,
+    Transaction {
+      ..open_tx(100 * ada, 0),
+      reference_inputs: [protocol_input(forged_policy, False)],
+    },
+  )
+}
+
+test open_two_grants_with_one_fee() fail {
+  // Two accounts opened, fee paid for one: the fee is summed, not per account.
+  let tx = open_tx(100 * ada, 3 * ada)
+  run(
+    Admin,
+    Transaction {
+      ..tx,
+      mint: tx.mint |> add(account_b, grant_token_name, 1),
+      outputs: [account_output(account_b, 100 * ada), ..tx.outputs],
+    },
+  )
+}
+
+// ------------------------------------------------------------------ deposits
+
+test deposit_pays_one_percent() {
+  run(DepositGate, deposit_tx(50 * ada, ada / 2))
+}
+
+test deposit_skipping_fee() fail {
+  run(DepositGate, deposit_tx(50 * ada, 0))
+}
+
+test deposit_while_paused() fail {
+  run(
+    DepositGate,
+    Transaction {
+      ..deposit_tx(50 * ada, ada / 2),
+      reference_inputs: [protocol_input(protocol_policy, True)],
+    },
+  )
+}
+
+// ------------------------------------------------------------------- closing
+
+test close_refunds_everything_to_funder() {
+  run(Admin, close_tx([funder_key], 70 * ada))
+}
+
+test close_by_someone_else() fail {
+  run(Admin, close_tx([other_key], 70 * ada))
+}
+
+test close_refund_short() fail {
+  run(Admin, close_tx([funder_key], 70 * ada - 1))
+}
+
+test close_refund_sent_elsewhere() fail {
+  let tx = close_tx([funder_key], 0)
+  run(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [pay(from_verification_key(other_key), 70 * ada)],
+    },
+  )
+}
+
+test close_two_accounts_one_refund() fail {
+  // Double satisfaction: two accounts of 70 ADA, one 70 ADA refund.
+  let tx = close_tx([funder_key], 70 * ada)
+  let both =
+    Transaction {
+      ..tx,
+      inputs: [spending(account_b, 1, 70 * ada), ..tx.inputs],
+      mint: tx.mint |> add(account_b, grant_token_name, -1),
+    }
+  run(Admin, both |> with_redeemer(1, Close))
+}
+
+// ------------------------------------------------------------- reconfiguring
+
+test reconfigure_refused_even_for_funder() fail {
+  let tx =
+    Transaction {
+      ..base([funder_key]),
+      inputs: [spending(account, 0, 70 * ada)],
+      outputs: [account_output(account, 70 * ada)],
+    }
+  run(Admin, tx |> with_redeemer(0, UpdatePermissions { out_ix: 0 }))
+}
+
+// --------------------------------------------------------------- publishing
+
+fn publish(role: Role, unregister: Bool, tx: Transaction) -> Bool {
+  let credential = Script(#"00")
+  let certificate =
+    if unregister {
+      UnregisterCredential { credential, refund: Never }
+    } else {
+      RegisterCredential { credential, deposit: Never }
+    }
+  grant_guard.grant_guard.publish(
+    role,
+    funder(),
+    refund(),
+    nonce(),
+    protocol_policy,
+    protocol_name,
+    Void,
+    certificate,
+    tx,
+  )
+}
+
+test registering_is_allowed() {
+  publish(Admin, False, placeholder) && publish(DepositGate, False, placeholder)
+}
+
+test gate_leaves_with_its_account() {
+  publish(DepositGate, True, close_tx([funder_key], 70 * ada))
+}
+
+test gate_unregistered_out_of_band() fail {
+  // Unregistering the gate without closing would let deposits skip the fee.
+  publish(DepositGate, True, placeholder)
+}
+
+test admin_never_unregistered() fail {
+  publish(Admin, True, close_tx([funder_key], 70 * ada))
+}
