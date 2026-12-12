@@ -1,10 +1,12 @@
 # Grant Accounts
 
-![The live grant's audit page, then a real preprod transaction that tries to go past the weekly cap, refused on chain by lovelace_spending_period_limit](docs/demo.gif)
+![The home page shows the showcase grant's published signing key, then a real preprod transaction signed with it tries to go past the weekly cap and is refused on chain by lovelace_spending_period_limit](docs/demo.gif)
 
-**Grant money on Cardano that can only move inside the funder's rules, with a public audit page for every grant.**
+**This grant's key is public. Try to take the money.**
 
-[Live app (preprod)](https://grant-accounts.vercel.app) · [Try to take the live grant](https://grant-accounts.vercel.app/#/g/215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953) · [Threat list](SECURITY.md) · [Script hashes and policy IDs](#on-preprod) · [Pitch deck (PDF)](docs/pitch.pdf) · [Run it yourself](#run-it)
+Grant Accounts keeps grant money on Cardano in a script account that can only move inside the funder's rules. I published the showcase grant's spending key, so anyone can sign as its team. Every attempt to break a rule is refused on chain, by the script that owns the rule, and stays on the public record.
+
+[Try to take the money](https://grant-accounts.vercel.app/#/g/215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953/pay) · [Live app (preprod)](https://grant-accounts.vercel.app) · [Threat list](SECURITY.md) · [Script hashes and policy IDs](#on-preprod) · [Pitch deck (PDF)](docs/pitch.pdf) · [Run it yourself](#run-it)
 
 Built by Robert Moore, solo.
 
@@ -35,7 +37,7 @@ One grant is up to four things, and two of them are my code:
 1. **The account** is the [contracts-library](https://github.com/input-output-hk/contracts-library) Smart wallet (v0.2.0, unmodified) holding a `GRANT` token, with the library's three stock spender scripts: `lovelace_spending_limit` (per payment), `lovelace_spending_period_limit` (per week, running total in the datum) and `full_recipient_allow_list` (payees, change included).
 2. **The team** (keys and threshold) lives in a library Settings instance that only the funder can change, by proposing and then applying after the delay.
 3. **`grant_guard`** ([on-chain/validators/grant_guard.ak](on-chain/validators/grant_guard.ak)) is mine. It is the account's admin and its only depositor: it takes the protocol fee, refuses any reconfiguration, keeps accounts to ADA only, and lets the funder close only after notice (the team emptied through its Settings, after the delay) and only by sending every lovelace back to the refund address. Fee terms and a pause flag sit in a second Settings instance, read only when money comes in.
-4. **`tranche_floor`** ([on-chain/validators/tranche_floor.ak](on-chain/validators/tranche_floor.ak)) is mine too, and optional: a fourth spender that refuses any payment leaving the account below a locked amount. The amount lives in a third Settings instance only the funder can change, so releasing a milestone is announced on chain and applies after the delay.
+4. **`tranche_floor`** ([on-chain/validators/tranche_floor.ak](on-chain/validators/tranche_floor.ak)) is mine too, and optional: a fourth spender that refuses any payment leaving the account below a locked amount. The amount lives in a third Settings instance only the funder can change, so releasing a milestone is announced on chain and applies after the delay. I've offered it to the contracts-library as a general `lovelace_floor` withdrawal script ([input-output-hk/contracts-library-aiken#4](https://github.com/input-output-hk/contracts-library-aiken/pull/4)).
 
 The funder can be one key or a committee: a 2-of-3 (or any m-of-n) native multisig owns the grant, and any m of its keys open, release, change the team and close; one key alone cannot ([committee.integration.test.ts](off-chain/src/committee.integration.test.ts)).
 

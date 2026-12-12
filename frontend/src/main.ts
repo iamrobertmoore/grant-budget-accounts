@@ -13,14 +13,16 @@ import { connect, connected, disconnect, installed, onWallet, restore } from "./
 
 const mark = () => {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 28 28");
-  svg.setAttribute("width", "28");
-  svg.setAttribute("height", "28");
+  svg.setAttribute("viewBox", "0 0 32 32");
+  svg.setAttribute("width", "30");
+  svg.setAttribute("height", "30");
+  svg.setAttribute("class", "mark");
   svg.setAttribute("aria-hidden", "true");
-  // An account with its rule line: a rounded vault square, a ruled floor, a tick.
-  svg.innerHTML = `<rect x="1" y="1" width="26" height="26" rx="7" fill="currentColor"/>
-    <path d="M8.5 14.2l3.6 3.6 7.4-8.1" fill="none" stroke="#05070d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M7.5 21.5h13" stroke="#05070d" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>`;
+  // Money inside the rules: a coin held between two brackets.
+  svg.innerHTML = `<path class="mark-rule" d="M11 4.5H7.5a2 2 0 0 0-2 2v19a2 2 0 0 0 2 2H11"/>
+    <path class="mark-rule" d="M21 4.5h3.5a2 2 0 0 1 2 2v19a2 2 0 0 1-2 2H21"/>
+    <circle class="mark-halo" cx="16" cy="16" r="7"/>
+    <circle class="mark-coin" cx="16" cy="16" r="4.2"/>`;
   return svg;
 };
 
@@ -80,13 +82,14 @@ async function route() {
   return homeView(main);
 }
 
+document.getElementById("boot")?.remove();
 document.body.append(
   h("a", { class: "skip", href: "#main" }, "Skip to content"),
   h("div", { class: "backdrop", "aria-hidden": "true" },
     h("div", { class: "grid" }), h("div", { class: "glow a" }), h("div", { class: "glow b" }), h("div", { class: "grain" })),
   h("div", { class: "band" },
     h("div", { class: "band-inner" },
-      h("a", { class: "brand", href: "#/" }, mark(), "Grant Accounts"),
+      h("a", { class: "brand", href: "#/", "aria-label": "Grant Accounts, home" }, mark(), h("span", { class: "wordmark" }, "Grant", h("span", {}, "Accounts"))),
       h("span", { class: "netbadge", title: `Network: ${NETWORK}` }, h("i", { "aria-hidden": "true" }), h("b", {}, NETWORK[0]!.toUpperCase() + NETWORK.slice(1))),
       nav,
       h("span", { class: "spacer" }),

@@ -3,14 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2c2275" />
-    <meta name="description" content="Grant money on Cardano that can only move inside the funder's rules, with a public audit page for every grant." />
-    <link rel="preload" href="/fonts/public-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/barlow-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#05070d" />
+    <title>Grant Accounts: this grant's key is public. Try to take the money.</title>
+    <meta name="description" content="Grant money on Cardano in a script account. The team's key can pay only listed payees, under a per-payment and a weekly cap, and never from a locked tranche. The showcase grant's key is published: try to take it on preprod and watch the scripts refuse you on chain." />
+    <meta property="og:title" content="This grant's key is public. Try to take the money." />
+    <meta property="og:description" content="Grant Accounts: grant money on Cardano that can only move inside the funder's rules. Every refusal is on chain, and anyone can audit a grant from one link." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://grant-accounts.vercel.app/" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <title>Grant Accounts</title>
+    <style>
+      html { background: #05070d; color: #edf1f9; font-family: Geist, system-ui, sans-serif; }
+      #boot { max-width: 1120px; margin: 0 auto; padding: 96px 24px; }
+      #boot h1 { font-size: clamp(2.4rem, 6vw, 4.6rem); letter-spacing: -0.04em; line-height: 1; max-width: 15ch; margin: 0 0 20px; }
+      #boot p { color: #a6b0c4; max-width: 60ch; font-size: 1.1rem; line-height: 1.55; }
+      #boot a { color: #7898ff; }
+    </style>
   </head>
   <body>
+    <div id="boot">
+      <h1>This grant's key is public. Try to take the money.</h1>
+      <p>Grant Accounts keeps a grant in a Cardano script account. Whoever holds the key can pay invoices, but only to listed payees, under a per-payment and a weekly cap, and never from a tranche the funder hasn't released. Each attempt to break one is refused on chain, and the record stays public.</p>
+      <p>Funders pay 2 ADA plus 1% of what they put in. The team pays its own invoices without a committee sign-off. Anyone can audit a grant from one transaction hash, no wallet needed.</p>
+      <p><a href="/#/g/215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953/pay">Try to take the live grant</a> · <a href="/#/g/215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953">Watch its audit page</a> · <a href="https://github.com/iamrobertmoore/grant-budget-accounts">Source code</a></p>
+      <noscript><p>This app reads the Cardano preprod chain in your browser and needs JavaScript.</p></noscript>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

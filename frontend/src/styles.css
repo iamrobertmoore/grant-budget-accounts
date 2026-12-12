@@ -74,7 +74,7 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--ground); scrollbar-color: rgb(255 255 255 / 16%) var(--ground); }
+html { overflow-x: clip; background: var(--ground); scrollbar-color: rgb(255 255 255 / 16%) var(--ground); }
 body {
   margin: 0;
   font: 400 16px/1.6 var(--ui);
@@ -454,3 +454,108 @@ ul.plain li::before { content: ""; position: absolute; left: 0; top: 0.68em; wid
 .attack > * { position: relative; z-index: 1; }
 @media (hover: none) { .sheet::after, .console::after, .attack::after { display: none; } }
 @media (max-width: 720px) { .grant-row > .chip { justify-self: start; } }
+
+/* ---------- Brand mark: a coin held between two brackets ---------- */
+.wordmark span { margin-left: 0.3em; font-weight: 400; color: var(--ink-2); }
+.mark .mark-rule { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.mark .mark-coin { fill: var(--allowed); }
+.mark .mark-halo { fill: var(--allowed); opacity: 0.18; }
+.mark .mark-coin, .mark .mark-halo { animation: coin 5.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; transform-box: view-box; }
+.brand:hover .mark .mark-coin, .brand:hover .mark .mark-halo { animation-duration: 1.3s; }
+@keyframes coin {
+  0%, 100% { transform: translateX(0); }
+  30% { transform: translateX(-3.4px); }
+  36% { transform: translateX(-2.6px); }
+  70% { transform: translateX(3.4px); }
+  76% { transform: translateX(2.6px); }
+}
+@media (prefers-reduced-motion: reduce) { .mark .mark-coin, .mark .mark-halo { animation: none; } }
+
+/* ---------- Home hero ---------- */
+.hero { position: relative; min-height: min(700px, 82vh); display: flex; align-items: center; padding: var(--s6) 0 var(--s8); }
+.hero .current {
+  position: absolute; z-index: 0; pointer-events: none;
+  left: calc(50% - 50vw); width: 100vw;
+  top: calc(-1 * var(--s7) - 64px); height: calc(100% + var(--s7) + 64px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 78%, transparent 100%);
+}
+.hero-copy { position: relative; z-index: 1; max-width: 760px; }
+.hero h1 { font-size: clamp(2.7rem, 1.1rem + 5.2vw, 5.6rem); letter-spacing: -0.045em; line-height: 0.95; max-width: 12.5ch; }
+.hero-sub { margin-top: var(--s5); max-width: 56ch; font-size: 1.16rem; line-height: 1.55; color: var(--ink-2); }
+.hero-actions { margin-top: var(--s6); align-items: center; gap: var(--s3) var(--s4); }
+.btn.big { padding: 14px 22px; font-size: 1.02rem; border-radius: 12px; }
+.text-link { color: var(--ink-2); font-weight: 500; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 5px; padding: 8px 4px; }
+.text-link:hover { color: var(--ink); text-decoration-color: var(--ink-2); }
+
+/* The authored moment: the copy settles out of a blur, then the key prints itself. */
+.hero-copy > * { animation: settle 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.hero-copy > :nth-child(2) { animation-delay: 0.08s; }
+.hero-copy > :nth-child(3) { animation-delay: 0.16s; }
+.hero-copy > :nth-child(4) { animation-delay: 0.26s; }
+@keyframes settle { from { opacity: 0.15; transform: translateY(12px); filter: blur(5px); } to { opacity: 1; transform: none; filter: none; } }
+
+.key-plate {
+  margin-top: var(--s7); max-width: 600px; padding: 14px 18px 16px;
+  border: 1px solid var(--rule); border-radius: 14px;
+  background: linear-gradient(180deg, rgb(15 21 34 / 78%), rgb(11 16 27 / 78%));
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 80%), inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.key-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); font-size: 0.8rem; color: var(--ink-3); margin-bottom: 10px; }
+.key-head span { display: inline-flex; align-items: center; gap: 8px; }
+.key-head span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--refused); box-shadow: 0 0 10px 1px rgb(255 90 78 / 70%); }
+.key-copy { font: inherit; font-weight: 500; color: var(--ink-2); background: rgb(255 255 255 / 4%); border: 1px solid var(--rule); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+.key-copy:hover { color: var(--ink); border-color: var(--ink-3); }
+.key-hex { display: flex; flex-wrap: wrap; gap: 4px 11px; font-family: var(--mono, "Geist Mono", ui-monospace, monospace); font-size: 1rem; letter-spacing: 0.03em; color: var(--ink); background: none; border: 0; padding: 0; }
+.key-hex span { animation: print 0.5s steps(2, end) both; animation-delay: calc(0.55s + var(--i) * 0.045s); }
+@keyframes print { from { opacity: 0; color: var(--allowed-deep); } 60% { opacity: 1; color: var(--allowed-deep); } to { opacity: 1; color: var(--ink); } }
+@media (prefers-reduced-motion: reduce) { .hero-copy > *, .key-hex span { animation: none; } }
+
+/* ---------- The tape: real refusals, each linked to its transaction ---------- */
+.tape {
+  position: relative; margin: 0 calc(50% - 50vw) var(--s8); overflow: hidden;
+  border-block: 1px solid var(--rule-soft); background: rgb(255 255 255 / 1.5%);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.tape-track { display: flex; width: max-content; animation: tape 46s linear infinite; }
+.tape:hover .tape-track, .tape:focus-within .tape-track { animation-play-state: paused; }
+.tape-run { display: flex; }
+.tape-item { display: flex; align-items: center; gap: 10px; padding: 15px 30px; white-space: nowrap; font-size: 0.9rem; color: var(--ink-2); text-decoration: none; border-right: 1px solid var(--rule-soft); }
+.tape-item:hover { color: var(--ink); background: rgb(255 90 78 / 5%); }
+.tape-item i { width: 7px; height: 7px; border-radius: 50%; background: var(--refused); box-shadow: 0 0 10px 1px rgb(255 90 78 / 60%); }
+.tape-item b { color: var(--refused-text); font-weight: 600; }
+.tape-item code { font-family: "Geist Mono", ui-monospace, monospace; font-size: 0.8rem; color: var(--ink-3); }
+.tape-item .tx { font-family: "Geist Mono", ui-monospace, monospace; font-size: 0.8rem; color: var(--ink-3); }
+@keyframes tape { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .tape { overflow-x: auto; } .tape-track { animation: none; } }
+
+/* ---------- Roles: three ruled columns ---------- */
+.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); margin-bottom: var(--s8); }
+.roles > div { border-top: 1px solid var(--rule); padding-top: var(--s4); }
+.roles h3 { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; margin-bottom: var(--s2); }
+.roles h3::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--ink-3); }
+.roles > div:nth-child(1) h3::before { background: var(--funder); }
+.roles > div:nth-child(2) h3::before { background: var(--allowed); }
+.roles p { color: var(--ink-2); font-size: 0.96rem; line-height: 1.6; }
+@media (max-width: 820px) { .roles { grid-template-columns: 1fr; gap: var(--s5); } }
+
+/* The engine console leans back and straightens as it scrolls into view. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .roles + .console { animation: lean linear both; animation-timeline: view(); animation-range: entry 0% cover 40%; transform-origin: 50% 100%; }
+    @keyframes lean { from { transform: perspective(1400px) rotateX(16deg) scale(0.94); opacity: 0.35; } to { transform: none; opacity: 1; } }
+  }
+}
+.roles + .console { margin-bottom: var(--s8); }
+@media (max-width: 640px) {
+  .hero { min-height: 0; padding: var(--s4) 0 var(--s7); }
+  .key-hex { font-size: 0.86rem; gap: 3px 9px; }
+  .tape-item { padding: 13px 20px; }
+}
+.hero .current canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+@media (max-width: 760px) {
+  .hero { flex-direction: column; align-items: stretch; padding-bottom: var(--s5); }
+  .hero .current { position: relative; order: 2; top: 0; height: 240px; margin-top: var(--s5); }
+}
