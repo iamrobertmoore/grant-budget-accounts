@@ -27,6 +27,18 @@ Each attack below has a test. Fee, refund and tranche-floor arithmetic also have
 | Act for a committee funder with fewer keys than it needs | the committee is a native multisig: the ledger rejects its withdrawal without enough signatures | [committee.integration.test.ts:106](off-chain/src/committee.integration.test.ts#L106) |
 | Unregister the floor's stake script to freeze or skip it | the library's spender rule: unregistered only when it leaves its account at close | [tranche_floor.test.ak:183](on-chain/validators/tranche_floor.test.ak#L183) |
 
+## What the operator can and can't do
+
+The operator owns the protocol Settings: fee address, flat fee, fee rate and a pause flag. `grant_guard` reads it only when money comes in (opening a grant or topping it up), and those transactions are signed by the funder, who sees the fee before signing. The operator can't move a grant's money, stop the team paying inside the rules, or stop a funder closing: payments and closes never read the protocol Settings. Pausing only stops new money coming in. On preprod the protocol Settings has no apply delay, so the operator could change the fee at once; a production deployment should set one, so fee changes are announced on chain before they apply, and cap the fee rate in `grant_guard`.
+
+## Paths worth a second look
+
+- **Deposits.** A top-up passes `grant_guard` on three checks: the fee is paid on the lovelace added, nothing but ADA enters, and the account's permissions are unchanged. Everything else about a deposit is the library's Smart wallet Deposit rule, which keeps the account from shrinking; `grant_guard` adds that the amount added can't be negative, so it can never offset another account's fee (see `activity` in [on-chain/lib/grant.ak](on-chain/lib/grant.ak)).
+- **One transaction, several grants.** Refunds are summed across every account a transaction closes, against one refund address per grant instance, so closing two grants with different refund addresses in one transaction fails. That is safe: close them one at a time.
+- **Refund address equal to the fee address.** If a funder sets its refund address to the operator's fee address, one output could count as both a refund and a top-up fee in the same transaction. The only party that can lose is the operator.
+- **ADA added through a payment.** `grant_guard` takes the fee on deposits. A payment transaction may also send an account more ADA than it took out, and `grant_guard` doesn't run on payments, so a team member could top up that way without the fee. The operator loses that fee; no grant money is at risk. A spender that refuses growth on payments would close it.
+- **Pause.** It stops money coming in. A transaction that closes a grant and tops up another while paused fails; a close on its own never reads the pause.
+
 ## Honest limits
 
 Weeks are fixed windows, so up to twice the weekly cap can move in a short time across a boundary. The funder can always close and take back the rest, locked tranches included, after giving notice; that's the point. The funder can also raise the locked amount again, which freezes the team's spending without closing; the team sees it announced first. Grants are in ADA only for now; stablecoin grants need the caps, fee and refund rewritten per asset. A refused attempt on the audit page is on chain because someone sent it as an invalid transaction on purpose (the attack buttons do this); an attacker who just submits a failing transaction is turned away by the node and leaves no trace. The library is pre-release and nothing here is audited. On the live grant the team key is public on purpose, so anyone can take up to 40 ADA a week to the listed addresses: that's the rules working.

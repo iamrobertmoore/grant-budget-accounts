@@ -68,7 +68,7 @@ export function homeView(root: HTMLElement): void {
         h("h1", {}, g ? "This grant's key is public. Try to take the money." : "Grant money that can only move inside the rules"),
         h("p", { class: "hero-sub" },
           "Grant Accounts keeps a grant in a Cardano script account. Whoever holds the key can pay invoices, but only to listed payees, under a per-payment and a weekly cap, and never from a tranche the funder hasn't released.",
-          refusedCount ? " Each attempt to break one is refused on chain, and the record stays public." : ""),
+          refusedCount ? " Break one from the page and the script that owns it refuses you on chain, as an invalid transaction that stays on the public record." : ""),
         h("div", { class: "row hero-actions" },
           g ? h("a", { class: "btn big", href: `#/g/${g.mintTx}/pay` }, "Try to take it") : null,
           g ? h("a", { class: "btn secondary big", href: `#/g/${g.mintTx}` }, "Watch the grant") : null,
