@@ -4,7 +4,8 @@ use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{Transaction}
 use contracts_library/authorization.{is_authorized}
 use grant.{
-  activity, ada_only_rule, closes_an_account, fee_rule, notice_rule, refund_rule,
+  Budget, activity, budget_only_rule, closes_an_account, fee_rule, notice_rule,
+  refund_rule,
 }
 
 /// Which job this instance does. Two instances of the same code, two hashes.
@@ -21,7 +22,8 @@ pub type Role {
 /// authorization), next to the unmodified library Smart wallet.
 ///
 /// `team_policy` is the grant's own team Settings, seeded by a UTxO of the
-/// funder's, so every grant has its own instance.
+/// funder's, so every grant has its own instance. `budget_policy` and
+/// `budget_name` name the asset the budget is counted in: `""`, `""` for ADA.
 validator grant_guard(
   role: Role,
   funder: Credential,
@@ -30,18 +32,21 @@ validator grant_guard(
   team_name: AssetName,
   protocol_policy: PolicyId,
   protocol_name: AssetName,
+  budget_policy: PolicyId,
+  budget_name: AssetName,
 ) {
   withdraw(_redeemer: Data, _account: Credential, tx: Transaction) {
-    let a = activity(tx)
+    let budget = Budget { policy: budget_policy, name: budget_name }
+    let a = activity(tx, budget)
     and {
-      fee_rule(a, tx, protocol_policy, protocol_name),
-      ada_only_rule(tx),
+      fee_rule(a, tx, protocol_policy, protocol_name, budget),
+      budget_only_rule(tx, budget),
       !a.reconfigured,
       when role is {
         Admin -> and {
             is_authorized(funder, tx.extra_signatories, tx.withdrawals),
             notice_rule(a, tx, team_policy, team_name),
-            refund_rule(a, refund, tx),
+            refund_rule(a, refund, tx, budget),
           }
         DepositGate -> True
       },
