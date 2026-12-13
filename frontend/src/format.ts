@@ -6,9 +6,22 @@ export function ada(lovelace: bigint | number): string {
   const neg = l < 0n;
   const v = neg ? -l : l;
   const whole = v / ADA;
-  const frac = (v % ADA).toString().padStart(6, "0").replace(/0+$/, "").slice(0, 2);
+  const frac = shownFraction(v % ADA, 6, 0);
   return `${neg ? "−" : ""}${whole.toLocaleString("en-GB")}${frac ? `.${frac}` : ""} ADA`;
 }
+
+/**
+ * The fraction of an amount as shown: up to two digits (at least `min`), but
+ * never all zeros when it is not zero, so 1 lovelace reads 0.000001 ADA.
+ */
+function shownFraction(rest: bigint, decimals: number, min: number): string {
+  const all = rest.toString().padStart(decimals, "0");
+  const two = all.slice(0, 2).padEnd(min, "0");
+  if (rest > 0n && /^0*$/.test(two)) return all.replace(/0+$/, "");
+  return min > 0 ? two : two.replace(/0+$/, "");
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export const short = (s: string, a = 8, b = 6) => (s.length > a + b + 1 ? `${s.slice(0, a)}…${s.slice(-b)}` : s);
 
@@ -20,10 +33,10 @@ export function day(epochSeconds: number): string {
 export function duration(ms: number): string {
   const h = ms / 3_600_000;
   if (h >= 48 && h % 24 === 0) return `${h / 24} days`;
-  if (h >= 1) return `${Math.round(h * 10) / 10} hours`;
+  if (h >= 1) return plural(Math.round(h * 10) / 10, "hour");
   const m = ms / 60_000;
-  if (m >= 1) return `${Math.round(m)} minutes`;
-  return `${Math.round(ms / 1000)} seconds`;
+  if (m >= 1) return plural(Math.round(m), "minute");
+  return plural(Math.round(ms / 1000), "second");
 }
 
 export function toLovelace(input: string): bigint {
@@ -53,7 +66,7 @@ export function money(amount: bigint | number, u: Unit): string {
   const v = neg ? -n : n;
   const one = oneOf(u);
   const whole = v / one;
-  const cents = u.decimals >= 2 ? ((v % one) / 10n ** BigInt(u.decimals - 2)).toString().padStart(2, "0") : "";
+  const cents = u.decimals >= 2 ? shownFraction(v % one, u.decimals, 2) : u.decimals === 1 ? (v % one).toString() : "";
   return `${neg ? "−" : ""}${whole.toLocaleString("en-GB")}${cents ? `.${cents}` : ""} ${u.ticker}`;
 }
 

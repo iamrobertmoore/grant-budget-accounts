@@ -16,11 +16,18 @@ describe("format", () => {
     expect(ada(15_000_000n)).toBe("15 ADA");
     expect(ada(2_900_000n)).toBe("2.9 ADA");
     expect(ada(1_234_567_890n)).toBe("1,234.56 ADA");
+    // A non-zero amount never reads as zero.
+    expect(ada(1n)).toBe("0.000001 ADA");
+    expect(ada(1_000_010n)).toBe("1.00001 ADA");
+    expect(ada(0n)).toBe("0 ADA");
   });
 
   it("names periods and shortens hashes", () => {
     expect(duration(604_800_000)).toBe("7 days");
     expect(duration(24 * 3_600_000)).toBe("24 hours");
+    expect(duration(3_600_000)).toBe("1 hour");
+    expect(duration(60_000)).toBe("1 minute");
+    expect(duration(1_000)).toBe("1 second");
     expect(duration(300_000)).toBe("5 minutes");
     expect(short("a".repeat(64), 4, 4)).toBe("aaaa…aaaa");
   });
@@ -32,6 +39,8 @@ describe("format", () => {
     expect(money(1_234_567_890n, tusd)).toBe("1,234.56 tUSD");
     expect(money(500_000n, tusd)).toBe("0.50 tUSD");
     expect(money(0n, tusd)).toBe("0.00 tUSD");
+    expect(money(1n, tusd)).toBe("0.000001 tUSD");
+    expect(money(5n, { ticker: "X", decimals: 1 })).toBe("0.5 X");
     expect(money(-3_000_000n, tusd)).toBe("−3.00 tUSD");
     expect(money(25_000_000n, tusd)).not.toContain("ADA");
     expect(moneyOf(tusd)(150_000_000n)).toBe("150.00 tUSD");
