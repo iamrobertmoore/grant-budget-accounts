@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v0.1.0)
+## v0.1.0 (13 Dec 2026)
 
 First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 
@@ -34,3 +34,10 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 - 88 off-chain tests, seven of them on a Yaci devnet: the full lifecycle, the threat list, milestone tranches, a committee funder, and a whole stablecoin grant plus money refused above the fee cap. Each refusal must name the hash of the script that refused it.
 - 21 frontend tests.
 - CI runs `just build` and `just test` with a real devnet on every push.
+- The preprod lifecycle runner waits for the public indexer between steps, so each attempt is built on the grant's latest state.
+
+### Docs
+
+- README with the business case, a break-even in dollars, the threat list's summary and every preprod address and script hash; per-grant write-ups in `deployments/README.md`.
+- SECURITY.md: 30 attacks, each with the script that stops it and its test, plus what the operator can and can't do and the honest limits.
+- Pitch deck in `docs/pitch.pdf`, with its text in `docs/pitch.md`, and a 2-minute demo video in `docs/demo-video.mp4`.
