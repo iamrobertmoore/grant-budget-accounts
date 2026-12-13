@@ -68,6 +68,9 @@ async function run(step: string, built: BuiltTx | Promise<BuiltTx>, waitAt?: str
   await tx.submit();
   console.log(`${step}: ${tx.txHash}`);
   await waitForTx(provider as ChainProvider, tx.txHash, waitAt, 600_000);
+  // A public indexer can show the tx before it shows the grant's new state;
+  // building the next attempt on the old state would test the wrong thing.
+  if (name !== "devnet") await new Promise((r) => setTimeout(r, 30_000));
   log.push({ step, tx: tx.txHash, url: explorer(tx.txHash) });
   save();
   return tx.txHash;
