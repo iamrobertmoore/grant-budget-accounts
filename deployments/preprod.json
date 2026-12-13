@@ -1,0 +1,102 @@
+{
+  "network": "preprod",
+  "steps": [
+    {
+      "step": "Fund the team lead and the operator for network fees",
+      "tx": "6411db189e841aa5c9803903078523242b743a532cb59088413fcca7d2fe2453",
+      "url": "https://preprod.cexplorer.io/tx/6411db189e841aa5c9803903078523242b743a532cb59088413fcca7d2fe2453"
+    },
+    {
+      "step": "Open: team settings, guard registration, wallet seed",
+      "tx": "2da3d490655598e604af4afedbf5fb8ff5c313137e0dc4254fe14aac66c60218",
+      "url": "https://preprod.cexplorer.io/tx/2da3d490655598e604af4afedbf5fb8ff5c313137e0dc4254fe14aac66c60218"
+    },
+    {
+      "step": "Open: reference scripts",
+      "tx": "3837b80ad29bbed3926775ebfb2dc281f87efb4c60ea1ae11e051a3351b62d9f",
+      "url": "https://preprod.cexplorer.io/tx/3837b80ad29bbed3926775ebfb2dc281f87efb4c60ea1ae11e051a3351b62d9f"
+    },
+    {
+      "step": "Open: mint the grant account (fee paid)",
+      "tx": "7963ddb23db066c1f609b1e2833b0d8b0b7281d6c4e5ad35c02ffd1a48d17c7a",
+      "url": "https://preprod.cexplorer.io/tx/7963ddb23db066c1f609b1e2833b0d8b0b7281d6c4e5ad35c02ffd1a48d17c7a"
+    },
+    {
+      "step": "Top up without the protocol fee",
+      "refused": "grant_guard (deposit gate) failed"
+    },
+    {
+      "step": "Top up 10 ADA (fee paid)",
+      "tx": "8613a697fefd40f200217e29745fb5c04e4d6e07898be2e94f725b6a3d7c91a0",
+      "url": "https://preprod.cexplorer.io/tx/8613a697fefd40f200217e29745fb5c04e4d6e07898be2e94f725b6a3d7c91a0"
+    },
+    {
+      "step": "Pay 25 ADA (over the 20 ADA per-payment cap)",
+      "refused": "lovelace_spending_limit failed"
+    },
+    {
+      "step": "Pay 5 ADA to an address not on the payee list",
+      "refused": "full_recipient_allow_list failed"
+    },
+    {
+      "step": "Pay without a team signature",
+      "refused": "smart_wallet failed"
+    },
+    {
+      "step": "Pay 15 ADA to the payee",
+      "tx": "97d6e8aa83f4bc1b149d7fb865ee8be305e0f5d3cbd0cdce6889040855246cf0",
+      "url": "https://preprod.cexplorer.io/tx/97d6e8aa83f4bc1b149d7fb865ee8be305e0f5d3cbd0cdce6889040855246cf0"
+    },
+    {
+      "step": "Pay 16 ADA more this week (over the 30 ADA weekly cap)",
+      "refused": "lovelace_spending_period_limit failed"
+    },
+    {
+      "step": "Pay 15 ADA to the payee (weekly cap reached)",
+      "tx": "cfce501172b1678ae44117f400e6945c5ed77b271e612262048bd6321c8fedf1",
+      "url": "https://preprod.cexplorer.io/tx/cfce501172b1678ae44117f400e6945c5ed77b271e612262048bd6321c8fedf1"
+    },
+    {
+      "step": "Funder proposes a two-of-two team (300 s delay)",
+      "tx": "7a231ef471e7075d3e1c4062d6db0db03b9e5a9629873fa7bd2ba4b2184b862c",
+      "url": "https://preprod.cexplorer.io/tx/7a231ef471e7075d3e1c4062d6db0db03b9e5a9629873fa7bd2ba4b2184b862c"
+    },
+    {
+      "step": "Apply the team change before the delay",
+      "refused": "Cannot apply before next_apply (1797166364000, valid from 1797165958000)"
+    },
+    {
+      "step": "Apply the team change after the delay",
+      "tx": "b55f464472add9361b355f5cbeb89278867085da895234134eb10dc66e956552",
+      "url": "https://preprod.cexplorer.io/tx/b55f464472add9361b355f5cbeb89278867085da895234134eb10dc66e956552"
+    },
+    {
+      "step": "Close without notice (the team can still pay)",
+      "refused": "grant_guard (admin) failed"
+    },
+    {
+      "step": "Funder gives notice to close (300 s)",
+      "tx": "24627b5d5f41411e3f99df472535a964ca7427b3c3f1b9e2779e3bd5f9be6bdc",
+      "url": "https://preprod.cexplorer.io/tx/24627b5d5f41411e3f99df472535a964ca7427b3c3f1b9e2779e3bd5f9be6bdc"
+    },
+    {
+      "step": "Notice over: the team is emptied",
+      "tx": "b19d0446cc63ad08b863a630a7da0b9c6d35926d16340e7f6e9626f0ef21d4ff",
+      "url": "https://preprod.cexplorer.io/tx/b19d0446cc63ad08b863a630a7da0b9c6d35926d16340e7f6e9626f0ef21d4ff"
+    },
+    {
+      "step": "Close with the refund sent to the team lead",
+      "refused": "grant_guard (admin) failed"
+    },
+    {
+      "step": "Close: everything left returns to the funder",
+      "tx": "8513c9006cb5a1476360bd0e33153e713285af1624740f78b3bc82eeee960909",
+      "url": "https://preprod.cexplorer.io/tx/8513c9006cb5a1476360bd0e33153e713285af1624740f78b3bc82eeee960909"
+    },
+    {
+      "step": "Reclaim the reference-script deposits",
+      "tx": "8af41631d2db361d2a957d8e51955171e8a0730704bafeb5ebe25ca93a519d5d",
+      "url": "https://preprod.cexplorer.io/tx/8af41631d2db361d2a957d8e51955171e8a0730704bafeb5ebe25ca93a519d5d"
+    }
+  ]
+}
