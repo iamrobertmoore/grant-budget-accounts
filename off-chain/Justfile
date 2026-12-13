@@ -38,3 +38,14 @@ clean:
 # a delayed team change, close. Writes ../deployments/<network>.json.
 lifecycle: _install
     npx tsx src/lifecycle.ts
+
+# Mint tUSD, the test stablecoin (no value), under the MNEMONIC's key:
+# `just tusd` mints 100,000 to the funder, `just tusd 5000 addr_test1...`
+# to another address. Records ../deployments/<network>-tusd.json.
+tusd *args: _install
+    npx tsx src/mint-tusd.ts {{args}}
+
+# Open the stablecoin grant (5,000 tUSD, 4,000 locked) with two payments and
+# three refused attempts. Writes ../deployments/<network>-stablecoin.json.
+stablecoin: _install
+    npx tsx src/stablecoin-grant.ts
