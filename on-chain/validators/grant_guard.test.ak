@@ -7,7 +7,7 @@ use cardano/address.{
   Address, Credential, Script, VerificationKey, from_script,
   from_verification_key,
 }
-use cardano/assets.{add, from_lovelace, zero}
+use cardano/assets.{Assets, add, from_lovelace, merge, zero}
 use cardano/certificate.{RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Spend, Transaction,
@@ -192,6 +192,8 @@ fn run(role: Role, tx: Transaction) -> Bool {
     protocol_name,
     protocol_policy,
     protocol_name,
+    "",
+    "",
     Void,
     Script(#"00"),
     tx,
@@ -353,6 +355,8 @@ fn publish(role: Role, unregister: Bool, tx: Transaction) -> Bool {
     protocol_name,
     protocol_policy,
     protocol_name,
+    "",
+    "",
     Void,
     certificate,
     tx,
@@ -608,4 +612,455 @@ test prop_fee_cap_is_exact(c via any_terms()) {
     fee_bps <= max_fee_bps,
   }
   run(Admin, open_tx(100 * ada, generous) |> with_terms(flat_fee, fee_bps)) == in_cap
+}
+
+// ------------------------------------------------- v3: a stablecoin budget
+
+const tusd_policy = #"75757575757575757575757575757575757575757575757575757575"
+
+const tusd_name = "tUSD"
+
+/// One test dollar, in base units (6 decimals).
+const usd = 1_000_000
+
+fn tusd(units: Int) -> Assets {
+  zero |> add(tusd_policy, tusd_name, units)
+}
+
+/// The guard of a tUSD grant.
+fn run_usd(role: Role, tx: Transaction) -> Bool {
+  grant_guard.grant_guard.withdraw(
+    role,
+    funder(),
+    refund(),
+    team_policy,
+    protocol_name,
+    protocol_policy,
+    protocol_name,
+    tusd_policy,
+    tusd_name,
+    Void,
+    Script(#"00"),
+    tx,
+  )
+}
+
+/// A tUSD account: 2 ADA of min-ADA riding along, `units` of the budget.
+fn usd_account(h: ByteArray, units: Int) -> Output {
+  let o = account_output(h, 2 * ada)
+  Output { ..o, value: o.value |> merge(tusd(units)) }
+}
+
+fn pay_both(address: Address, lovelace: Int, units: Int) -> Output {
+  let o = pay(address, lovelace)
+  Output { ..o, value: o.value |> merge(tusd(units)) }
+}
+
+/// Lovelace owed on opening one tUSD account: 2 ADA flat + 1% of its 2 ADA.
+const usd_open_lovelace_fee = 2 * ada + 2 * ada / 100
+
+/// Open one tUSD grant holding `units`, paying `units_fee` of tUSD (and the
+/// lovelace fee in full) to the fee address.
+fn open_usd_tx(units: Int, units_fee: Int) -> Transaction {
+  Transaction {
+    ..base([funder_key]),
+    mint: zero |> add(account, grant_token_name, 1),
+    outputs: [
+      usd_account(account, units),
+      pay_both(fee_address(), usd_open_lovelace_fee, units_fee),
+    ],
+  }
+}
+
+fn spending_usd(h: ByteArray, i: Int, units: Int) -> Input {
+  Input { output_reference: ref(i), output: usd_account(h, units) }
+}
+
+/// Deposit `added` tUSD into an account holding 1000 tUSD, paying
+/// `units_fee` of tUSD. No lovelace enters, so none is owed.
+fn deposit_usd_tx(added: Int, units_fee: Int) -> Transaction {
+  Transaction {
+    ..base([]),
+    inputs: [spending_usd(account, 0, 1_000 * usd)],
+    outputs: [
+      usd_account(account, 1_000 * usd + added),
+      pay_both(fee_address(), 1 * ada, units_fee),
+    ],
+  }
+    |> with_redeemer(0, Deposit { out_ix: 0 })
+}
+
+/// Close an account holding 2 ADA and 700 tUSD, refunding `lovelace` and
+/// `units`.
+fn close_usd_tx(lovelace: Int, units: Int) -> Transaction {
+  Transaction {
+    ..base([funder_key]),
+    inputs: [spending_usd(account, 0, 700 * usd)],
+    mint: zero |> add(account, grant_token_name, -1),
+    outputs: [pay_both(refund(), lovelace, units)],
+  }
+    |> with_redeemer(0, Close)
+}
+
+/// Add a third asset to the first output (the account).
+fn stuff_first(tx: Transaction) -> Transaction {
+  expect [acc, ..rest] = tx.outputs
+  let stuffed = Output {
+    ..acc,
+    value: acc.value |> add(forged_policy, "USD", 1_000_000),
+  }
+  Transaction { ..tx, outputs: [stuffed, ..rest] }
+}
+
+test usd_open_pays_fee_in_lovelace_and_tusd() {
+  // 1000 tUSD: 1% is 10 tUSD, on top of the lovelace fee.
+  run_usd(Admin, open_usd_tx(1_000 * usd, 10 * usd))
+}
+
+test usd_open_fee_short_by_one_unit() fail {
+  run_usd(Admin, open_usd_tx(1_000 * usd, 10 * usd - 1))
+}
+
+test usd_open_fee_paid_in_lovelace_instead() fail {
+  // 50 extra ADA to the fee address do not pay a tUSD fee.
+  let tx = open_usd_tx(1_000 * usd, 0)
+  expect [acc, _fee] = tx.outputs
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [acc, pay(fee_address(), usd_open_lovelace_fee + 50 * ada)],
+    },
+  )
+}
+
+test usd_open_fee_paid_in_a_look_alike_token() fail {
+  let tx = open_usd_tx(1_000 * usd, 0)
+  expect [acc, _fee] = tx.outputs
+  let fake = pay(fee_address(), usd_open_lovelace_fee)
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [
+        acc,
+        Output {
+          ..fake,
+          value: fake.value |> add(forged_policy, tusd_name, 10 * usd),
+        },
+      ],
+    },
+  )
+}
+
+test usd_open_lovelace_fee_still_owed() fail {
+  let tx = open_usd_tx(1_000 * usd, 10 * usd)
+  expect [acc, _fee] = tx.outputs
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [
+        acc,
+        pay_both(fee_address(), usd_open_lovelace_fee - 1, 10 * usd),
+      ],
+    },
+  )
+}
+
+test usd_deposit_pays_one_percent_in_tusd() {
+  run_usd(DepositGate, deposit_usd_tx(500 * usd, 5 * usd))
+}
+
+test usd_deposit_skipping_the_tusd_fee() fail {
+  // Only tUSD enters, no lovelace: the deposit still owes its fee.
+  run_usd(DepositGate, deposit_usd_tx(500 * usd, 0))
+}
+
+test usd_deposit_while_paused() fail {
+  run_usd(
+    DepositGate,
+    Transaction {
+      ..deposit_usd_tx(500 * usd, 5 * usd),
+      reference_inputs: [protocol_input(protocol_policy, True)],
+    },
+  )
+}
+
+test usd_deposit_of_a_negative_amount() fail {
+  // 100 tUSD leave under a Deposit redeemer while 10 ADA come in: it must not
+  // count as a deposit, nor offset another account's fee.
+  let tx = deposit_usd_tx(-100 * usd, 0)
+  expect [acc, fee] = tx.outputs
+  run_usd(
+    DepositGate,
+    Transaction {
+      ..tx,
+      outputs: [
+        Output { ..acc, value: acc.value |> merge(from_lovelace(10 * ada)) },
+        fee,
+      ],
+    },
+  )
+}
+
+test usd_close_refunds_lovelace_and_tusd() {
+  run_usd(Admin, close_usd_tx(2 * ada, 700 * usd))
+}
+
+test usd_close_refund_short_in_tusd() fail {
+  run_usd(Admin, close_usd_tx(2 * ada, 700 * usd - 1))
+}
+
+test usd_close_refund_short_in_lovelace() fail {
+  run_usd(Admin, close_usd_tx(2 * ada - 1, 700 * usd))
+}
+
+test usd_close_refund_in_lovelace_only() fail {
+  // The funder gets ADA worth more than the tUSD, but not the tUSD.
+  run_usd(Admin, close_usd_tx(800 * ada, 0))
+}
+
+test usd_close_tusd_sent_elsewhere() fail {
+  let tx = close_usd_tx(2 * ada, 0)
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [
+        pay(refund(), 2 * ada),
+        pay_both(from_verification_key(other_key), 0, 700 * usd),
+      ],
+    },
+  )
+}
+
+test usd_close_under_over_cap_terms() {
+  run_usd(Admin, close_usd_tx(2 * ada, 700 * usd) |> with_terms(-1, 10_000))
+}
+
+test usd_open_under_over_cap_terms() fail {
+  run_usd(
+    Admin,
+    open_usd_tx(1_000 * usd, 500 * usd) |> with_terms(2 * ada, max_fee_bps + 1),
+  )
+}
+
+test usd_open_at_the_fee_cap() {
+  // 5% of 1000 tUSD is 50 tUSD; 10 ADA flat + 5% of 2 ADA in lovelace.
+  let tx = open_usd_tx(1_000 * usd, 50 * usd)
+  expect [acc, _fee] = tx.outputs
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      outputs: [acc, pay_both(fee_address(), 10 * ada + ada / 10, 50 * usd)],
+    }
+      |> with_terms(max_flat_fee, max_fee_bps),
+  )
+}
+
+test usd_opens_with_a_third_asset() fail {
+  run_usd(Admin, open_usd_tx(1_000 * usd, 10 * usd) |> stuff_first)
+}
+
+test usd_deposits_a_third_asset() fail {
+  run_usd(DepositGate, deposit_usd_tx(500 * usd, 5 * usd) |> stuff_first)
+}
+
+test usd_opens_with_another_token_under_the_tusd_policy() fail {
+  // Same policy, other name: not the budget asset.
+  let tx = open_usd_tx(1_000 * usd, 10 * usd)
+  expect [acc, ..rest] = tx.outputs
+  let stuffed = Output {
+    ..acc,
+    value: acc.value |> add(tusd_policy, "tEUR", 1),
+  }
+  run_usd(Admin, Transaction { ..tx, outputs: [stuffed, ..rest] })
+}
+
+test ada_guard_refuses_a_tusd_account() fail {
+  // An ADA grant's guard counts no tUSD, so it lets none in.
+  run(Admin, open_usd_tx(1_000 * usd, 10 * usd))
+}
+
+test usd_open_two_grants_with_one_tusd_fee() fail {
+  // Double satisfaction: two 1000 tUSD accounts, a tUSD fee for one (both
+  // lovelace fees paid).
+  let tx = open_usd_tx(1_000 * usd, 10 * usd)
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      mint: tx.mint |> add(account_b, grant_token_name, 1),
+      outputs: [
+        usd_account(account_b, 1_000 * usd),
+        pay(fee_address(), usd_open_lovelace_fee),
+        ..tx.outputs
+      ],
+    },
+  )
+}
+
+test usd_open_two_grants_paying_both_fees() {
+  // The control: the same two accounts with both fees paid.
+  let tx = open_usd_tx(1_000 * usd, 10 * usd)
+  run_usd(
+    Admin,
+    Transaction {
+      ..tx,
+      mint: tx.mint |> add(account_b, grant_token_name, 1),
+      outputs: [
+        usd_account(account_b, 1_000 * usd),
+        pay_both(fee_address(), usd_open_lovelace_fee, 10 * usd),
+        ..tx.outputs
+      ],
+    },
+  )
+}
+
+test usd_deposit_into_two_accounts_with_one_fee() fail {
+  let tx = deposit_usd_tx(500 * usd, 5 * usd)
+  let both = Transaction {
+    ..tx,
+    inputs: [spending_usd(account_b, 1, 1_000 * usd), ..tx.inputs],
+    outputs: [usd_account(account_b, 1_500 * usd), ..tx.outputs],
+  }
+  run_usd(DepositGate, both |> with_redeemer(1, Deposit { out_ix: 0 }))
+}
+
+test usd_close_two_accounts_one_refund() fail {
+  // Double satisfaction: two accounts of 700 tUSD, one 700 tUSD refund (and
+  // all the lovelace of both).
+  let tx = close_usd_tx(4 * ada, 700 * usd)
+  let both = Transaction {
+    ..tx,
+    inputs: [spending_usd(account_b, 1, 700 * usd), ..tx.inputs],
+    mint: tx.mint |> add(account_b, grant_token_name, -1),
+  }
+  run_usd(Admin, both |> with_redeemer(1, Close))
+}
+
+test usd_close_two_accounts_full_refund() {
+  let tx = close_usd_tx(4 * ada, 1_400 * usd)
+  let both = Transaction {
+    ..tx,
+    inputs: [spending_usd(account_b, 1, 700 * usd), ..tx.inputs],
+    mint: tx.mint |> add(account_b, grant_token_name, -1),
+  }
+  run_usd(Admin, both |> with_redeemer(1, Close))
+}
+
+test usd_pays_under_over_cap_terms() {
+  // A team payment of 40 tUSD: nothing enters, no fee terms are read.
+  let tx = Transaction {
+    ..base([]),
+    inputs: [spending_usd(account, 0, 100 * usd)],
+    outputs: [
+      usd_account(account, 60 * usd),
+      pay_both(from_verification_key(other_key), 0, 40 * usd),
+    ],
+  }
+  run_usd(DepositGate, tx |> with_redeemer(0, Pay) |> with_terms(-5, 10_000))
+}
+
+// ------------------------------------------ v3: properties of the arithmetic
+
+/// Any fee rate in the cap, any amount, a fee near what is owed half the time.
+fn rate_amount_and_fee() -> Fuzzer<(Int, Int, Int)> {
+  let fee_bps <- fuzz.and_then(fuzz.int_between(0, max_fee_bps))
+  let units <- fuzz.and_then(fuzz.int_between(0, 10_000_000_000_000))
+  let owed = units * fee_bps / 10_000
+  let near <- fuzz.and_then(fuzz.bool())
+  let fee <- fuzz.map(
+    if near {
+      fuzz.int_between(owed - 3, owed + 3)
+    } else {
+      fuzz.int_between(0, 2 * owed + 1)
+    },
+  )
+  (fee_bps, units, fee)
+}
+
+/// Opening a tUSD grant at any rate in the cap passes exactly when the tUSD
+/// fee covers the rate on what went in (lovelace fee paid generously).
+test prop_usd_open_fee_is_exact(c via rate_amount_and_fee()) {
+  let (fee_bps, units, fee) = c
+  let tx = open_usd_tx(units, fee)
+  expect [acc, _] = tx.outputs
+  let tx = Transaction {
+    ..tx,
+    outputs: [acc, pay_both(fee_address(), 20 * ada, fee)],
+  }
+    |> with_terms(2 * ada, fee_bps)
+  run_usd(Admin, tx) == ( fee >= units * fee_bps / 10_000 )
+}
+
+/// A tUSD top-up at any rate in the cap passes exactly when its tUSD fee is
+/// covered.
+test prop_usd_deposit_fee_is_exact(c via rate_amount_and_fee()) {
+  let (fee_bps, units, fee) = c
+  let tx = deposit_usd_tx(units, fee) |> with_terms(2 * ada, fee_bps)
+  run_usd(DepositGate, tx) == ( fee >= units * fee_bps / 10_000 )
+}
+
+fn two_openings() -> Fuzzer<(Int, Int, Int)> {
+  let a <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
+  let b <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
+  let owed = ( a + b ) / 100
+  let fee <- fuzz.map(fuzz.int_between(owed - 3, owed + 3))
+  (a, b, fee)
+}
+
+/// Two tUSD grants opened together owe the fee on the sum: one fee output is
+/// never counted for both.
+test prop_usd_two_openings_owe_the_sum(c via two_openings()) {
+  let (a, b, fee) = c
+  let tx = Transaction {
+    ..base([funder_key]),
+    mint: zero
+      |> add(account, grant_token_name, 1)
+      |> add(account_b, grant_token_name, 1),
+    outputs: [
+      usd_account(account, a),
+      usd_account(account_b, b),
+      pay_both(fee_address(), 2 * usd_open_lovelace_fee, fee),
+    ],
+  }
+  run_usd(Admin, tx) == ( fee >= ( a + b ) / 100 )
+}
+
+fn held_and_refund() -> Fuzzer<(Int, Int, Int)> {
+  let held_a <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
+  let held_b <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
+  let near <- fuzz.and_then(fuzz.bool())
+  let total = held_a + held_b
+  let refunded <- fuzz.map(
+    if near {
+      fuzz.int_between(total - 3, total + 3)
+    } else {
+      fuzz.int_between(0, 2 * total)
+    },
+  )
+  (held_a, held_b, refunded)
+}
+
+/// Closing two tUSD accounts together passes exactly when the refund covers
+/// the tUSD of both (lovelace refunded in full).
+test prop_usd_refund_is_exact(c via held_and_refund()) {
+  let (held_a, held_b, refunded) = c
+  let tx = Transaction {
+    ..base([funder_key]),
+    inputs: [
+      spending_usd(account, 0, held_a),
+      spending_usd(account_b, 1, held_b),
+    ],
+    mint: zero
+      |> add(account, grant_token_name, -1)
+      |> add(account_b, grant_token_name, -1),
+    outputs: [pay_both(refund(), 4 * ada, refunded)],
+  }
+    |> with_redeemer(0, Close)
+    |> with_redeemer(1, Close)
+  run_usd(Admin, tx) == ( refunded >= held_a + held_b )
 }
