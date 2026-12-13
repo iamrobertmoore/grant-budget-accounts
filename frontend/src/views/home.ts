@@ -79,7 +79,7 @@ export function homeView(root: HTMLElement): void {
     tape() ?? "",
     h("p", { class: "for-line" },
       h("strong", {}, "For funders too small for custom treasury contracts: "),
-      "DAO grant committees, protocol treasuries, and funded teams paying their own contractors. The team pays its own invoices without being handed the whole grant. Whoever funds the account pays 2 ADA plus 1%; the team spending from it never pays."),
+      "community hubs and committees paying out treasury money in small pieces, protocol treasuries, and funded teams paying their own contractors. The team pays its own invoices without being handed the whole grant. Whoever funds the account pays 2 ADA plus 1%; the team spending from it never pays."),
     h("section", { class: "roles", "aria-label": "Who does what" },
       h("div", {},
         h("h3", {}, "The funder"),

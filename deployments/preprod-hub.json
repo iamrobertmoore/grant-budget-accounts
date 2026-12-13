@@ -1,0 +1,30 @@
+{
+  "network": "preprod",
+  "teamAddress": "addr_test1qry8emd790nfstyj5n8dvwemjw8qqtgr8nsk5xzauu8hprw2jdfs7v7n563xlxvqa7wstqpez35czcv3crxj43rf7ejsy8fk64",
+  "teamKeyHash": "c87cedbe2be6982c92a4ced63b3b938e002d033ce16a185de70f708d",
+  "payeeNames": {
+    "addr_test1qry3d0rk6zj8flh0p4988wwwu99kprm7r64umxvljgz8c6xz8g7ev4r5v8u2p3sfxnqt96y4rnhrhrz3jddz3u0sfq3s3wu6zn": "Venue",
+    "addr_test1qqwuyjl6jeja8ua4ds9tduxsatspskvtw82grtg9ceeqt8kcqgjvvxggdun3d0wcng87mmaa562pfqa6jfgn5rsqyuqs2eg07z": "Caterer",
+    "addr_test1qry8emd790nfstyj5n8dvwemjw8qqtgr8nsk5xzauu8hprw2jdfs7v7n563xlxvqa7wstqpez35czcv3crxj43rf7ejsy8fk64": "Hub lead"
+  },
+  "mintTx": "e3f0fde2f70b14079f66ebad4afc1f097123bc2d15f4b94cc613517ba3bebb40",
+  "openTxs": [
+    "09abf2b5c49fc04ad871e16434176ac89904ef1de65d62363dfbd8abf9c817d8",
+    "2e249b12666d6ed669130f31a4ecc75b50126d780e9101338ab8e589db4cf22c",
+    "e3f0fde2f70b14079f66ebad4afc1f097123bc2d15f4b94cc613517ba3bebb40"
+  ],
+  "venuePayment": "f8925dc45de77d4408745628c6c1994de8b6c79288eddd772a9cd721ef17a3a5",
+  "catererPayment": "2b6f52623e430e60d389a74943c88e1f8eb3927bf415206c553595e1c99e2f6d",
+  "refused": [
+    {
+      "attempt": "20 ADA to an address not on the hub's payee list",
+      "script": "full_recipient_allow_list",
+      "tx": "6354257bbf713ee2b79365a048bce14f01805d8d185067252e6276d72e48fd77",
+      "lovelace": "20000000"
+    }
+  ],
+  "notice": "f7c510d53e84561ab51a2093e15f1e810ac36aa59f017b7f0367be8e9f1df91b",
+  "noticeApplyAfter": 1797175838000,
+  "noticeEnded": "48ecb723d72c94b3d6f054fecec28897e63d2484de7865cb73200899795540aa",
+  "closed": "01a4bdb5d9e39702219087b914255b6fb45778f8555c9408468dc71e5b3a646f"
+}

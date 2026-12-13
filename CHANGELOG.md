@@ -24,7 +24,7 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 - Public audit page per grant, no wallet needed: budget, week against the cap, locked tranche, and every payment, refusal, team change and release, each linked to its transaction.
 - "Try to take this grant": a funded preprod grant with a published team key, and buttons that send real rule-breaking transactions, landed as invalid so the refusal is on record.
 - Open, pay and manage screens for CIP-30 wallets.
-- Published preprod grants: the attack showcase, a grant paid by milestones, a grant counted in a stablecoin, and a grant owned by a 2-of-3 committee.
+- Published preprod grants: the attack showcase, a community hub's round (two local payees paid, an unlisted one refused, closed with the rest refunded), a grant paid by milestones, a grant counted in a stablecoin, and a grant owned by a 2-of-3 committee. Payees can carry names on the audit page.
 - Amounts show in the grant's own unit ("25.00 tUSD"); the open page offers tUSD when the wallet holds it.
 
 ### Tests and CI

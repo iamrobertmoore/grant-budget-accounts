@@ -26,6 +26,8 @@ const SCRIPT_RIM: Record<string, string> = {
 export function payeeName(s: GrantState, address: string): string {
   const showcase = publishedTeamKey(s.mintTx);
   const pub = showcase ?? published.find((p) => p.mintTx === s.mintTx);
+  const named = pub?.payeeNames?.[address];
+  if (named) return named;
   if (pub?.contractorAddress === address) return "Contractor";
   if (pub?.teamAddress === address) return showcase ? "Team (public key)" : "Team";
   if (address === s.grant.deployment.refundAddress) return "Funder";

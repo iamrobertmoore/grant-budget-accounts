@@ -47,6 +47,8 @@ type Showcase = {
   refused?: Refusal[];
   /** A stablecoin grant's budget asset (absent: ADA). */
   budget?: Budget;
+  /** Names for the grant's payees, by address (an example grant's venue, caterer). */
+  payeeNames?: Record<string, string>;
 };
 
 const files = import.meta.glob<{ default: unknown }>("../../deployments/*.json", { eager: true });
@@ -62,6 +64,7 @@ for (const [path, mod] of Object.entries(files)) {
 }
 // The other published grants go after the showcase, which stays first.
 const LATER: [string, string][] = [
+  ["-hub.json", "A community hub's budget for one round (example)"],
   ["-stablecoin.json", "A grant counted in a stablecoin"],
   ["-milestones.json", "A grant paid by milestones"],
   ["-committee.json", "A grant owned by a 2-of-3 committee"],
