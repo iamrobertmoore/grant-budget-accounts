@@ -1,0 +1,26 @@
+{
+  "network": "preprod",
+  "teamAddress": "addr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k",
+  "teamKeyHash": "f26a1b184c4fc1b110da463fab262f821774552434c61fd5e6e92c4e",
+  "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
+  "mintTx": "06017f47900eaedd9891dac8b74ce6aef84ab6a47137210f2befe3d926c910d4",
+  "openTxs": [
+    "79de7a82bb150724de9b88255e0e11e43a7af6c749bf8e05f373c6294a14b930",
+    "f97e195b0fe95541a6ebb3994f67164f838a984c405f7bf7894b6ff237568d1f",
+    "9542ccf77565b25a9ea6124351e00c66646e3bc91ecf7ce4e66ba42b288ab2df",
+    "06017f47900eaedd9891dac8b74ce6aef84ab6a47137210f2befe3d926c910d4"
+  ],
+  "firstPayment": "916a46a180c5f81105a895384894d1aa65553b6982fab8b1f9003f72df3362bd",
+  "refused": [
+    {
+      "attempt": "28 ADA with 25 ADA released (100 ADA locked)",
+      "script": "tranche_floor",
+      "tx": "c75dae7c0c2b8ae3f25b54ad0f635c0fbfdbe4bf8424deb6ce86fd6719ca3cfb",
+      "lovelace": "28000000"
+    }
+  ],
+  "releaseProposed": "d1071ebcb12623f1dfc1d84be01fd8fff523ab6376b77f9d0dc661872398f970",
+  "releaseAfter": 1797163819000,
+  "released": "0d5bdc7a8fc4e6078de0efc8e92f2821c9f45d9c18f5e0784b53914a1760ed5c",
+  "secondPayment": "46470ce113baeaea9272f7a529583f510c3e7b367d13752c7445689ae4f29185"
+}
