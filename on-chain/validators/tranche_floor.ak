@@ -5,12 +5,13 @@
 //// in the wallet's `spenders`, so it runs on every payment). It reads a
 //// `Tranches` value from a library Settings instance that only the funder can
 //// change, and refuses any payment that leaves the account holding less than
-//// `locked` lovelace. Releasing a milestone is a Settings change: the funder
+//// `locked` units of the grant's budget asset (lovelace for an ADA grant,
+//// `asset_policy` and `asset_name` both `""`). Releasing a milestone is a Settings change: the funder
 //// proposes a lower `locked`, and applies it after the Settings delay, so the
 //// team sees it coming on chain.
 
 use cardano/address.{Credential, Script}
-use cardano/assets.{AssetName, PolicyId, lovelace_of}
+use cardano/assets.{AssetName, PolicyId, quantity_of}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{Transaction}
 use contracts_library/settings/utils.{get_settings_datum}
@@ -19,15 +20,24 @@ use contracts_library/smart_wallet/withdrawal.{
   Spender, reference_publish, reference_withdraw, stateless_data_valid,
 }
 
-/// What the funder holds back: the account may never drop below `locked`.
+/// What the funder holds back: the account may never drop below `locked`
+/// units of the budget asset.
 pub type Tranches {
   locked: Int,
 }
 
-/// Lovelace the account keeps after this transaction (NFT-bearing outputs at
-/// the wallet only; anything else at the address is not grant money).
-pub fn kept(tx: Transaction, wallet: Credential, wallet_token_name: AssetName) {
-  lovelace_of(sum_at_credential(tx.outputs, wallet, wallet_token_name))
+/// Units of `(asset_policy, asset_name)` the account keeps after this
+/// transaction (NFT-bearing outputs at the wallet only; anything else at the
+/// address is not grant money). `("", "")` counts lovelace.
+pub fn kept(
+  tx: Transaction,
+  wallet: Credential,
+  wallet_token_name: AssetName,
+  asset_policy: PolicyId,
+  asset_name: AssetName,
+) -> Int {
+  sum_at_credential(tx.outputs, wallet, wallet_token_name)
+    |> quantity_of(asset_policy, asset_name)
 }
 
 /// The floor in force: the `current` value of the funder's Settings instance,
@@ -44,6 +54,8 @@ validator tranche_floor(
   wallet_token_name: AssetName,
   settings_policy: PolicyId,
   settings_name: AssetName,
+  asset_policy: PolicyId,
+  asset_name: AssetName,
 ) {
   // Stateless, like the library's own spenders: its entry in the wallet's
   // `spenders` map stays the canonical 0, and the rule is the floor.
@@ -56,7 +68,7 @@ validator tranche_floor(
       own_hash,
       Spender,
       fn(tx) {
-        kept(tx, wallet, wallet_token_name) >= locked(
+        kept(tx, wallet, wallet_token_name, asset_policy, asset_name) >= locked(
           tx,
           settings_policy,
           settings_name,
