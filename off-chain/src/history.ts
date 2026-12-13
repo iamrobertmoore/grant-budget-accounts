@@ -36,7 +36,17 @@ export function parseGrantRecord(value: unknown): GrantDeployment | null {
   }
 }
 
-export type TxSide = { address: string; lovelace: bigint; units: string[]; datum?: string };
+export type TxSide = {
+  address: string;
+  lovelace: bigint;
+  units: string[];
+  /** Quantities of the native assets, by unit (policy id + asset name). */
+  assets?: Record<string, bigint>;
+  datum?: string;
+};
+
+/** How much of `unit` a side holds: "lovelace", or a native asset. */
+export const amountOf = (s: TxSide, unit: string): bigint => (unit === "lovelace" ? s.lovelace : (s.assets?.[unit] ?? 0n));
 
 export type TxView = {
   hash: string;
@@ -72,12 +82,16 @@ export function blockfrostReader(baseUrl: string, projectId?: string): ChainRead
     return r.json();
   };
   type BfSide = { address: string; amount: { unit: string; quantity: string }[] | null; collateral?: boolean; inline_datum?: string | null };
-  const side = (s: BfSide): TxSide => ({
-    address: s.address,
-    lovelace: sumLovelace(s.amount),
-    units: (s.amount ?? []).filter((a) => a.unit !== "lovelace").map((a) => a.unit),
-    datum: s.inline_datum ?? undefined,
-  });
+  const side = (s: BfSide): TxSide => {
+    const assets = (s.amount ?? []).filter((a) => a.unit !== "lovelace");
+    return {
+      address: s.address,
+      lovelace: sumLovelace(s.amount),
+      units: assets.map((a) => a.unit),
+      assets: Object.fromEntries(assets.map((a) => [a.unit, BigInt(a.quantity)])),
+      datum: s.inline_datum ?? undefined,
+    };
+  };
   return {
     async addressTxs(address) {
       const out: string[] = [];
@@ -128,13 +142,14 @@ export function koiosReader(network: string, token?: string, baseUrl?: string): 
   type KSide = {
     payment_addr: { bech32: string };
     value: string;
-    asset_list?: { policy_id: string; asset_name: string | null }[] | null;
+    asset_list?: { policy_id: string; asset_name: string | null; quantity?: string }[] | null;
     inline_datum?: { bytes: string | null; value?: unknown } | null;
   };
   const side = (s: KSide): TxSide => ({
     address: s.payment_addr.bech32,
     lovelace: BigInt(s.value),
     units: (s.asset_list ?? []).map((a) => a.policy_id + (a.asset_name ?? "")),
+    assets: Object.fromEntries((s.asset_list ?? []).map((a) => [a.policy_id + (a.asset_name ?? ""), BigInt(a.quantity ?? "0")])),
     // Koios sends some inline datums as JSON only (bytes null): encode them back.
     datum: s.inline_datum?.bytes ?? (s.inline_datum?.value ? dataJsonToCbor(s.inline_datum.value) : undefined),
   });
@@ -189,10 +204,14 @@ export async function readGrantRecord(reader: ChainReader, mintTx: string): Prom
   return parseGrantRecord(meta[String(GRANT_METADATA_LABEL)]);
 }
 
+// Amounts are in the grant's unit (`amount`, `balance`, `refunded`, and the
+// tranche figures): lovelace for an ADA grant, the asset's base units for a
+// stablecoin grant. `lovelace` and `fee` are always lovelace; `assetFee` is
+// the fee paid in a stablecoin grant's asset (0 for ADA).
 export type GrantEvent =
-  | { kind: "opened"; tx: string; time: number; lovelace: bigint; fee: bigint }
-  | { kind: "topped-up"; tx: string; time: number; lovelace: bigint; fee: bigint }
-  | { kind: "paid"; tx: string; time: number; lovelace: bigint; to: string; balance: bigint }
+  | { kind: "opened"; tx: string; time: number; amount: bigint; lovelace: bigint; fee: bigint; assetFee: bigint }
+  | { kind: "topped-up"; tx: string; time: number; amount: bigint; lovelace: bigint; fee: bigint; assetFee: bigint }
+  | { kind: "paid"; tx: string; time: number; amount: bigint; lovelace: bigint; to: string; balance: bigint }
   | { kind: "refused"; tx: string; time: number }
   | { kind: "team-proposed"; tx: string; time: number }
   | { kind: "team-applied"; tx: string; time: number }
@@ -202,9 +221,9 @@ export type GrantEvent =
   | { kind: "notice-ended"; tx: string; time: number }
   /** The funder announced that, after the delay, only `locked` stays held back. */
   | { kind: "release-proposed"; tx: string; time: number; locked: bigint; releasing: bigint }
-  /** A release took effect: `released` lovelace became spendable; `locked` remains. */
+  /** A release took effect: `released` became spendable; `locked` remains. */
   | { kind: "released"; tx: string; time: number; locked: bigint; released: bigint }
-  | { kind: "closed"; tx: string; time: number; refunded: bigint; to: string };
+  | { kind: "closed"; tx: string; time: number; refunded: bigint; lovelace: bigint; to: string };
 
 /**
  * Every event of a grant, in chain order, from the transactions that touched
@@ -223,6 +242,8 @@ export async function grantHistory(
     refundAddress: string;
     releaseAddress?: string | null;
     releaseUnit?: string | null;
+    /** What the budget counts: "lovelace" (the default) or a stablecoin's unit. */
+    unit?: string;
   },
   refused: string[] = [],
 ): Promise<GrantEvent[]> {
@@ -238,6 +259,7 @@ export async function grantHistory(
   const read = await Promise.all(hashes.map((h) => reader.tx(h).catch(() => null)));
   const txs = read.filter((t): t is TxView => t !== null).sort((a, b) => a.block - b.block || a.index - b.index);
   const events: GrantEvent[] = [];
+  const unit = where.unit ?? "lovelace";
   const isAccount = (s: TxSide) => s.address === where.walletAddress && s.units.includes(where.walletUnit);
   const isTeam = (s: TxSide) => s.address === where.teamAddress && s.units.includes(where.teamUnit);
   const isRelease = (s: TxSide) =>
@@ -252,25 +274,34 @@ export async function grantHistory(
       events.push({ kind: "refused", ...base });
       continue;
     }
-    const before = t.inputs.filter(isAccount).reduce((n, s) => n + s.lovelace, 0n);
-    const after = t.outputs.filter(isAccount).reduce((n, s) => n + s.lovelace, 0n);
-    const fee = t.outputs.filter((s) => s.address === where.feeAddress).reduce((n, s) => n + s.lovelace, 0n);
-    const hadAccount = t.inputs.some(isAccount);
-    const hasAccount = t.outputs.some(isAccount);
-    if (!hadAccount && hasAccount) events.push({ kind: "opened", ...base, lovelace: after, fee });
+    const sum = (sides: TxSide[], u: string) => sides.reduce((n, s) => n + amountOf(s, u), 0n);
+    const accountIn = t.inputs.filter(isAccount);
+    const accountOut = t.outputs.filter(isAccount);
+    const before = sum(accountIn, unit);
+    const after = sum(accountOut, unit);
+    const lovelaceBefore = sum(accountIn, "lovelace");
+    const lovelaceAfter = sum(accountOut, "lovelace");
+    const toFee = t.outputs.filter((s) => s.address === where.feeAddress);
+    const fee = sum(toFee, "lovelace");
+    const assetFee = unit === "lovelace" ? 0n : sum(toFee, unit);
+    const hadAccount = accountIn.length > 0;
+    const hasAccount = accountOut.length > 0;
+    if (!hadAccount && hasAccount) events.push({ kind: "opened", ...base, amount: after, lovelace: lovelaceAfter, fee, assetFee });
     else if (hadAccount && !hasAccount) {
-      const refund = t.outputs.filter((s) => s.address === where.refundAddress).reduce((n, s) => n + s.lovelace, 0n);
+      const toRefund = t.outputs.filter((s) => s.address === where.refundAddress);
       // grant_guard admits a close only with the whole balance refunded. An
       // account consumed without that refund is an invalid transaction whose
       // indexer did not flag it (Yaci Store lists its inputs, not its outputs).
-      if (refund >= before) events.push({ kind: "closed", ...base, refunded: before, to: where.refundAddress });
-      else events.push({ kind: "refused", ...base });
-    } else if (hadAccount && after > before) events.push({ kind: "topped-up", ...base, lovelace: after - before, fee });
-    else if (hadAccount && after < before) {
+      if (sum(toRefund, unit) >= before && sum(toRefund, "lovelace") >= lovelaceBefore) {
+        events.push({ kind: "closed", ...base, refunded: before, lovelace: lovelaceBefore, to: where.refundAddress });
+      } else events.push({ kind: "refused", ...base });
+    } else if (hadAccount && (after > before || (after === before && lovelaceAfter > lovelaceBefore))) {
+      events.push({ kind: "topped-up", ...base, amount: after - before, lovelace: lovelaceAfter - lovelaceBefore, fee, assetFee });
+    } else if (hadAccount && (after < before || (after === before && lovelaceAfter < lovelaceBefore))) {
       const spent = before - after;
       const others = t.outputs.filter((s) => s.address !== where.walletAddress);
-      const payout = others.find((s) => s.lovelace === spent) ?? others[0];
-      events.push({ kind: "paid", ...base, lovelace: spent, to: payout?.address ?? "", balance: after });
+      const payout = others.find((s) => spent > 0n && amountOf(s, unit) === spent) ?? others[0];
+      events.push({ kind: "paid", ...base, amount: spent, lovelace: lovelaceBefore - lovelaceAfter, to: payout?.address ?? "", balance: after });
     }
     const teamIn = t.inputs.some(isTeam);
     const teamOut = t.outputs.find(isTeam);

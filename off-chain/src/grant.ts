@@ -58,13 +58,25 @@ import {
 } from "@contracts-library/meshjs";
 
 import { bundledBlueprint } from "./blueprint.generated.js";
+import { type Budget, budgetAsset, budgetUnit, quantityOf } from "./budget.js";
 import { type ChainProvider, chainTime, PROPOSE_TTL_MS } from "./chain.js";
 import { type ChainReader, GRANT_METADATA_LABEL, grantRecord, readGrantRecord } from "./history.js";
 import { keyHashOf } from "./keys.js";
-import { mapParts, withLovelace } from "./parts.js";
-import { configOf, feeOwed, feePaid, type ProtocolDeployment, protocolRef, readProtocol } from "./protocol.js";
+import { GRANT_GUARD_V2, TRANCHE_FLOOR_V2 } from "./legacy.js";
+import { mapParts, withAsset, withLovelace } from "./parts.js";
+import {
+  assetFeeOwed,
+  configOf,
+  feeOwed,
+  feePaid,
+  type ProtocolConfig,
+  type ProtocolDeployment,
+  protocolRef,
+  readProtocol,
+} from "./protocol.js";
 
 export { keyHashOf };
+export type { Budget };
 
 // A grant budget account: one library Smart wallet holding the grant, with
 // three stock spender scripts that every payment must pass, and one library
@@ -80,6 +92,11 @@ export { keyHashOf };
 // at close, no reconfiguring) and as its only deposit script (fee on every
 // top-up). Only the funder can propose a change to the team, and it takes
 // effect only after the Settings apply delay.
+//
+// A stablecoin grant counts one native asset instead of lovelace. Its caps
+// are our asset_spending_limit and asset_spending_period_limit, written like
+// the library's lovelace pair, and the library's lovelace_spending_limit with
+// a small bound keeps the ADA that rides along with each payment in check.
 
 /** Lovelace locked with the team Settings: room for a team of about ten. */
 export const TEAM_LOVELACE = 3_000_000n;
@@ -90,14 +107,16 @@ const SEED_LOVELACE = 2_000_000n;
 /** Asset name of the grant account's NFT: hex of "GRANT". */
 export const GRANT_TOKEN_NAME = "4752414e54";
 
-/** The rules a funder sets when opening a grant. Lovelace only. */
+/** The rules a funder sets when opening a grant. */
 export type GrantRules = {
-  /** Each payment's net outflow must be strictly below this (lovelace). */
+  /** Each payment's net outflow must be strictly below this (budget units: lovelace for ADA). */
   perPaymentCap: number;
   /** Fixed period length (ms) for the period cap, e.g. 604_800_000 for a week. */
   periodMs: number;
-  /** Total paid per period may not exceed this (lovelace). */
+  /** Total paid per period may not exceed this (budget units). */
   periodCap: number;
+  /** The budget's asset. Absent: ADA. */
+  budget?: Budget;
   /**
    * Addresses allowed to receive anything from a payment transaction. The
    * library checks every output, so this must include the address the paying
@@ -106,8 +125,28 @@ export type GrantRules = {
   payees: string[];
 };
 
+/** The script version new grants record: grant_guard with the budget asset and the fee cap. */
+export const SCRIPTS_VERSION = 3;
+
+/**
+ * Lovelace that rides along with each payment of a stablecoin grant, so the
+ * payout output holds its ledger minimum. The account pays it.
+ */
+export const PAYOUT_LOVELACE = 1_500_000n;
+
+/** A stablecoin grant's bound on lovelace leaving in one payment (lovelace_spending_limit). */
+export const MIN_ADA_BOUND = 5_000_000;
+
+/** Lovelace with an asset-bearing fee output, when no lovelace fee is owed. */
+const ASSET_FEE_LOVELACE = 1_500_000n;
+
 /** Everything needed to re-derive a grant's scripts. Persist it; it is public. */
 export type GrantDeployment = {
+  /**
+   * 3: the scripts that know the budget asset. Absent: a grant opened
+   * before stablecoin budgets, on the v2 scripts frozen in legacy.ts.
+   */
+  version?: number;
   /** The opener's key: pays fees and holds the seed and reference scripts. Also the funder, unless `funderMultisig` is set. */
   funderKeyHash: string;
   /**
@@ -133,7 +172,7 @@ export type GrantDeployment = {
   /**
    * Optional milestone tranches: part of the grant stays locked until the
    * funder releases it. `seed` makes the funder's release Settings unique;
-   * `locked` is what was held back at opening (lovelace).
+   * `locked` is what was held back at opening (budget units).
    */
   tranches?: {
     seed: { txHash: string; outputIndex: number };
@@ -195,39 +234,44 @@ function networkIdOf(network: NetworkInput): 0 | 1 {
   return networkConfig(network).networkId === 1 ? 1 : 0;
 }
 
-function trancheCode(): string {
-  const v = bundledBlueprint?.validators.find((x) => x.title === "tranche_floor.tranche_floor.withdraw");
-  if (!v) throw new Error("tranche_floor is not in the blueprint: build the on-chain component first");
+/** A validator's compiled code from the bundled blueprint. */
+function blueprintCode(name: string): string {
+  const v = bundledBlueprint?.validators.find((x) => x.title === `${name}.${name}.withdraw`);
+  if (!v) throw new Error(`${name} is not in the blueprint: build the on-chain component first`);
   return v.compiledCode;
 }
 
-function guardCode(): string {
-  const v = bundledBlueprint?.validators.find((x) => x.title === "grant_guard.grant_guard.withdraw");
-  if (!v) throw new Error("grant_guard is not in the blueprint: build the on-chain component first");
-  return v.compiledCode;
-}
+/** Is this a grant on the v2 scripts (opened before stablecoin budgets)? */
+const isLegacy = (d: { version?: number }) => d.version === undefined;
 
 /** The parts of a deployment that fix the guard (known before the wallet). */
-type GuardBasis = Pick<GrantDeployment, "funderKeyHash" | "funderMultisig" | "refundAddress" | "teamSeed" | "applyDelay" | "protocol">;
+type GuardBasis = Pick<
+  GrantDeployment,
+  "version" | "funderKeyHash" | "funderMultisig" | "refundAddress" | "teamSeed" | "applyDelay" | "protocol"
+> & { rules: Pick<GrantRules, "budget"> };
 
 /** One instance of grant_guard: `admin` or the deposit `gate`. */
 export function guardScript(role: "admin" | "gate", d: GuardBasis, networkId: 0 | 1): PlutusScript {
   const ref = protocolRef(d.protocol, networkId);
-  const code = applyParamsToScript(
-    guardCode(),
-    [
-      role === "admin" ? mConStr0([]) : mConStr1([]),
-      credentialToData(funderCredential(d)),
-      addressToData(d.refundAddress),
-      // The grant's own team Settings: closing reads it for the notice.
-      hashOf(teamScript(d)),
-      SETTINGS_TOKEN_NAME,
-      ref.policy,
-      ref.name,
-    ],
-    "Mesh",
-  );
-  return { code, version: "V3" };
+  const params = [
+    role === "admin" ? mConStr0([]) : mConStr1([]),
+    credentialToData(funderCredential(d)),
+    addressToData(d.refundAddress),
+    // The grant's own team Settings: closing reads it for the notice.
+    hashOf(teamScript(d)),
+    SETTINGS_TOKEN_NAME,
+    ref.policy,
+    ref.name,
+  ];
+  if (isLegacy(d)) return { code: applyParamsToScript(GRANT_GUARD_V2, params, "Mesh"), version: "V3" };
+  const asset = budgetAsset(d.rules.budget);
+  return { code: applyParamsToScript(blueprintCode("grant_guard"), [...params, asset.policy, asset.name], "Mesh"), version: "V3" };
+}
+
+/** Our asset spender for a stablecoin grant, applied to its wallet and asset. */
+function assetSpender(name: "asset_spending_limit" | "asset_spending_period_limit", walletHash: string, budget: Budget, rest: number[]): PlutusScript {
+  const params = [credentialToData({ kind: "script", hash: walletHash }), GRANT_TOKEN_NAME, budget.policyId, budget.assetName, ...rest];
+  return { code: applyParamsToScript(blueprintCode(name), params, "Mesh"), version: "V3" };
 }
 
 /**
@@ -283,25 +327,29 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
   });
   const walletHash = hashOf(wallet);
   const pin = { wallet: { kind: "script", hash: walletHash } as const, walletTokenName: GRANT_TOKEN_NAME };
-  const perPayment = lovelaceSpendingLimitScript({ ...pin, bound: d.rules.perPaymentCap });
-  const perPeriod = lovelaceSpendingPeriodLimitScript({
-    ...pin,
-    interval: d.rules.periodMs,
-    maxSpend: d.rules.periodCap,
-  });
+  const { budget } = d.rules;
+  const perPayment = budget
+    ? assetSpender("asset_spending_limit", walletHash, budget, [d.rules.perPaymentCap])
+    : lovelaceSpendingLimitScript({ ...pin, bound: d.rules.perPaymentCap });
+  const perPeriod = budget
+    ? assetSpender("asset_spending_period_limit", walletHash, budget, [d.rules.periodMs, d.rules.periodCap])
+    : lovelaceSpendingPeriodLimitScript({ ...pin, interval: d.rules.periodMs, maxSpend: d.rules.periodCap });
   const payees = fullRecipientAllowListScript({ ...pin, allowed: d.rules.payees });
+  // A stablecoin grant also bounds the ADA a payment takes along (its min-ADA).
+  const minAda = budget ? lovelaceSpendingLimitScript({ ...pin, bound: MIN_ADA_BOUND }) : null;
   const release = d.tranches ? releaseScript({ ...d, tranches: d.tranches }) : null;
   const releasePolicy = release ? hashOf(release) : null;
+  const floorParams = [credentialToData({ kind: "script", hash: walletHash }), GRANT_TOKEN_NAME, releasePolicy ?? "", SETTINGS_TOKEN_NAME];
+  const asset = budgetAsset(budget);
   const floor: PlutusScript | null = releasePolicy
     ? {
-        code: applyParamsToScript(
-          trancheCode(),
-          [credentialToData({ kind: "script", hash: walletHash }), GRANT_TOKEN_NAME, releasePolicy, SETTINGS_TOKEN_NAME],
-          "Mesh",
-        ),
+        code: isLegacy(d)
+          ? applyParamsToScript(TRANCHE_FLOOR_V2, floorParams, "Mesh")
+          : applyParamsToScript(blueprintCode("tranche_floor"), [...floorParams, asset.policy, asset.name], "Mesh"),
         version: "V3",
       }
     : null;
+  const rules = minAda ? [perPayment, perPeriod, payees, minAda] : [perPayment, perPeriod, payees];
   return {
     team,
     teamPolicy,
@@ -313,9 +361,11 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
     walletHash,
     walletAddress: smartWalletScriptAddress(wallet, networkId),
     walletUnit: walletHash + GRANT_TOKEN_NAME,
-    spenders: floor ? [perPayment, perPeriod, payees, floor] : [perPayment, perPeriod, payees],
+    /** What the budget counts: "lovelace", or the stablecoin's policy id and name. */
+    unit: budgetUnit(budget),
+    spenders: floor ? [...rules, floor] : rules,
     /** Scripts published as reference scripts, in output order. */
-    referenced: [wallet, perPayment, perPeriod, payees],
+    referenced: [wallet, ...rules],
     /** The floor spender (tranches only); its reference script sits in `tranches.refTx`. */
     floor,
     /** The funder's release Settings and the floor it feeds, when the grant has tranches. */
@@ -328,6 +378,7 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
       payees: hashOf(payees),
       gate: hashOf(gate),
       admin: hashOf(admin),
+      ...(minAda ? { minAda: hashOf(minAda) } : {}),
       ...(floor ? { floor: hashOf(floor) } : {}),
     },
   };
@@ -337,7 +388,7 @@ export function grantScripts(d: Omit<GrantDeployment, "refsTx">, networkId: 0 | 
 export type PeriodState = { period: number; accSpend: number };
 
 function walletDatum(
-  hashes: { perPayment: string; perPeriod: string; payees: string; gate: string; floor?: string },
+  hashes: { perPayment: string; perPeriod: string; payees: string; gate: string; minAda?: string; floor?: string },
   period: PeriodState,
 ): WalletDatum {
   return {
@@ -345,6 +396,7 @@ function walletDatum(
       { scriptHash: hashes.perPayment, data: 0 },
       { scriptHash: hashes.perPeriod, data: spendingPeriodStateToData(period) },
       { scriptHash: hashes.payees, data: 0 },
+      ...(hashes.minAda ? [{ scriptHash: hashes.minAda, data: 0 }] : []),
       ...(hashes.floor ? [{ scriptHash: hashes.floor, data: 0 }] : []),
     ],
     depositors: [{ scriptHash: hashes.gate, data: 0 }],
@@ -395,6 +447,23 @@ function inlineOnly(utxo: UTxO): UTxO {
   return { ...utxo, output: rest };
 }
 
+/**
+ * The fee paid when money enters: lovelace (flat per grant opened plus the
+ * rate on lovelace in) and, for a stablecoin grant, the rate on the asset in,
+ * paid in the asset. An asset-bearing fee output carries at least its min-ADA.
+ */
+export function feeOutput(c: ProtocolConfig, opened: number, lovelaceIn: bigint, assetIn: bigint): { fee: bigint; assetFee: bigint } {
+  const assetFee = assetFeeOwed(c, assetIn);
+  let fee = feePaid(feeOwed(c, opened, lovelaceIn));
+  if (assetFee > 0n && fee < ASSET_FEE_LOVELACE) fee = ASSET_FEE_LOVELACE;
+  return { fee, assetFee };
+}
+
+/** The fee output's value: lovelace, plus the asset part when there is one. */
+function feeValue(unit: string, fee: bigint, assetFee: bigint): Record<string, bigint> {
+  return assetFee > 0n && unit !== "lovelace" ? { lovelace: fee, [unit]: assetFee } : { lovelace: fee };
+}
+
 /** Min-UTxO for an output carrying a reference script of `bytes`, with margin. */
 const refLovelace = (bytes: number) => BigInt(bytes + 400) * 4_310n;
 
@@ -437,9 +506,14 @@ export class Grant {
       rules: GrantRules;
       applyDelay: number;
       protocol: ProtocolDeployment;
-      /** Lovelace the account starts with (the fee is paid on top). */
+      /**
+       * Lovelace the account starts with (the fee is paid on top). For a
+       * stablecoin grant, the ADA it keeps for the min-ADA each payment takes.
+       */
       lovelace: bigint;
-      /** Of `lovelace`, how much stays locked until the funder releases it. */
+      /** A stablecoin grant's budget, in its asset's base units. */
+      amount?: bigint;
+      /** Of the budget, how much stays locked until the funder releases it (budget units). */
       locked?: bigint;
       /** A committee as the funder (its keys sign what `submit` is given); `funder` still pays. */
       funderMultisig?: FunderMultisig;
@@ -447,7 +521,7 @@ export class Grant {
       registerFunder?: boolean;
       submit: (built: BuiltTx) => Promise<string>;
     },
-  ): Promise<{ grant: Grant; txs: string[]; mintTx: string; fee: bigint }> {
+  ): Promise<{ grant: Grant; txs: string[]; mintTx: string; fee: bigint; assetFee: bigint }> {
     const builder = new TxBuilder({ network: input.network, provider: input.provider });
     const networkId = networkIdOf(input.network);
     const opening: string[] = [];
@@ -467,7 +541,13 @@ export class Grant {
     const { utxos, changeAddress } = await builder.readPayer(input.funder);
     const teamSeed = utxos[0];
     if (teamSeed === undefined) throw new Error("The funder's wallet has no UTxOs");
+    const { budget } = input.rules;
+    if (budget && (input.amount === undefined || input.amount <= 0n)) throw new Error("A stablecoin grant needs an amount of its asset");
+    if (!budget && input.amount !== undefined) throw new Error("`amount` is for stablecoin grants; an ADA grant takes `lovelace`");
+    const total = budget ? input.amount! : input.lovelace;
     const basis: GuardBasis & { applyDelay: number } = {
+      version: SCRIPTS_VERSION,
+      rules: input.rules,
       funderKeyHash: keyHashOf(changeAddress),
       ...(input.funderMultisig ? { funderMultisig: input.funderMultisig } : {}),
       refundAddress: changeAddress,
@@ -478,7 +558,7 @@ export class Grant {
     const holder = holderAddress(basis, networkId);
     const approval = funderApproval(basis);
     const locked = input.locked ?? 0n;
-    if (locked < 0n || locked > input.lovelace) throw new Error("The locked part must be between 0 and the grant's amount");
+    if (locked < 0n || locked > total) throw new Error("The locked part must be between 0 and the grant's amount");
     const releaseSeed = locked > 0n ? utxos[1] : undefined;
     if (locked > 0n && releaseSeed === undefined) {
       throw new Error("A grant with tranches needs two UTxOs in the funder's wallet: send yourself a small amount first");
@@ -567,11 +647,12 @@ export class Grant {
     // 3. The account, funded, with the fee paid.
     const grant = new Grant({ ...input, deployment: { ...draft, refsTx } });
     const { utxo: protocolUtxo, config } = await readProtocol(input.provider, input.protocol, networkId);
-    const fee = feePaid(feeOwed(config, 1, input.lovelace));
+    const { fee, assetFee } = feeOutput(config, 1, input.lovelace, budget ? total : 0n);
     const mint = await builder.build(
       byReference(
         [
-          withLovelace(
+          withAsset(
+            withLovelace(
             walletMintParts({
               script: s.wallet,
               walletTokenName: GRANT_TOKEN_NAME,
@@ -584,19 +665,23 @@ export class Grant {
             }),
             "wallet",
             input.lovelace,
+            ),
+            "wallet",
+            s.unit,
+            budget ? total : 0n,
           ),
           approval.parts,
           // The grant describes itself: its audit page needs only this tx's hash.
           metadata({ metadataLabel: GRANT_METADATA_LABEL, value: grantRecord(grant.deployment) }),
           referenceInput({ utxo: protocolUtxo }),
-          output({ address: configOf(input.protocol).feeAddress, value: { lovelace: fee } }),
+          output({ address: configOf(input.protocol).feeAddress, value: feeValue(s.unit, fee, assetFee) }),
         ],
         await grant.refs(),
       ),
       { payer: input.funder },
     );
     const mintTx = await input.submit(mint);
-    return { grant, txs: [...opening, refsTx, mintTx], mintTx, fee };
+    return { grant, txs: [...opening, refsTx, mintTx], mintTx, fee, assetFee };
   }
 
   /** A grant read back from its opening (mint) transaction's metadata. */
@@ -617,6 +702,7 @@ export class Grant {
       refundAddress: this.deployment.refundAddress,
       releaseAddress: this.scripts.releaseAddress,
       releaseUnit: this.scripts.releasePolicy ? this.scripts.releasePolicy + SETTINGS_TOKEN_NAME : null,
+      unit: this.scripts.unit,
     };
   }
 
@@ -739,18 +825,24 @@ export class Grant {
     return this.builder.build([parts, this.committeeParts()], { payer: funder });
   }
 
-  /** Lovelace held by the account. */
+  /** What the account holds, in the grant's unit (lovelace for an ADA grant). */
   async balance(): Promise<bigint> {
-    const u = await this.walletUtxo();
-    return BigInt(u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+    return quantityOf((await this.walletUtxo()).output.amount, this.scripts.unit);
+  }
+
+  /** What the account holds: its budget (in the grant's unit) and its lovelace. */
+  async holdings(): Promise<{ amount: bigint; lovelace: bigint }> {
+    const { amount } = (await this.walletUtxo()).output;
+    return { amount: quantityOf(amount, this.scripts.unit), lovelace: quantityOf(amount, "lovelace") };
   }
 
   /**
-   * Build a deposit of `lovelace` into the account, paid by `wallet`, with the
-   * protocol fee on it. `fee` overrides the amount paid (the attack panel uses
-   * it to show the deposit gate refusing a short fee).
+   * Build a deposit of `amount` (in the grant's unit) into the account, paid
+   * by `wallet`, with the protocol fee on it. A stablecoin grant can take
+   * `lovelace` too, for its min-ADA. `fee` overrides the lovelace fee paid
+   * (the attack panel uses it to show the deposit gate refusing a short fee).
    */
-  async fund(wallet: TxWallet, lovelace: bigint, opts: { fee?: bigint } = {}): Promise<BuiltTx> {
+  async fund(wallet: TxWallet, amount: bigint, opts: { fee?: bigint; lovelace?: bigint } = {}): Promise<BuiltTx> {
     const walletUtxo = await this.walletUtxo();
     const period = readPeriodState(walletUtxo, this.scripts.hashes.perPeriod);
     const { utxo: protocolUtxo, config } = await readProtocol(
@@ -758,33 +850,46 @@ export class Grant {
       this.deployment.protocol,
       this.networkId,
     );
-    const fee = opts.fee ?? feePaid(feeOwed(config, 0, lovelace));
+    const { unit } = this.scripts;
+    const asset = unit !== "lovelace";
+    const lovelace = asset ? (opts.lovelace ?? 0n) : amount;
+    const owed = feeOutput(config, 0, lovelace, asset ? amount : 0n);
+    const fee = opts.fee ?? owed.fee;
+    const deposit: Asset[] = [
+      ...(lovelace > 0n ? [{ unit: "lovelace", quantity: lovelace.toString() }] : []),
+      ...(asset && amount > 0n ? [{ unit, quantity: amount.toString() }] : []),
+    ];
     const parts = [
       walletDepositParts({
         script: this.scripts.wallet,
         walletUtxo,
         datum: walletDatum(this.scripts.hashes, period),
-        deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
+        deposit,
         depositorScripts: [this.scripts.gate],
       }),
       referenceInput({ utxo: protocolUtxo }),
-      fee > 0n ? output({ address: configOf(this.deployment.protocol).feeAddress, value: { lovelace: fee } }) : [],
+      fee > 0n || owed.assetFee > 0n
+        ? output({ address: configOf(this.deployment.protocol).feeAddress, value: feeValue(unit, fee, owed.assetFee) })
+        : [],
     ];
     return this.builder.build(byReference(parts, await this.refs()), { payer: wallet });
   }
 
   /**
-   * Build a payment of `lovelace` to `payee`, signed by `signers` (team key
-   * hashes) and paid for by `member`, whose change address must be on the
-   * payee list. The validity window sits inside the current period, as the
-   * period cap requires. A payment that breaks a rule fails to build: the
+   * Build a payment of `amount` (in the grant's unit; `lovelace` for an ADA
+   * grant says the same) to `payee`, signed by `signers` (team key hashes)
+   * and paid for by `member`, whose change address must be on the payee
+   * list. The validity window sits inside the current period, as the period
+   * cap requires. A stablecoin payment also takes `PAYOUT_LOVELACE` from the
+   * account as its min-ADA. A payment that breaks a rule fails to build: the
    * scripts are evaluated before anything is signed.
    */
   async pay(input: {
     member: TxWallet;
     signers: string[];
     payee: string;
-    lovelace: bigint;
+    amount?: bigint;
+    lovelace?: bigint;
     now?: number;
     /**
      * For the threat tests only: build the payment as an attacker would, with
@@ -799,21 +904,28 @@ export class Grant {
     const periodEnd = (Math.floor(validFrom / periodMs) + 1) * periodMs;
     const validUntil = input.tamper?.validUntil ?? Math.min(slotStart(this.builder, now + PROPOSE_TTL_MS), periodEnd);
 
+    const amount = input.amount ?? input.lovelace;
+    if (amount === undefined) throw new Error("Say how much to pay");
+    const { unit } = this.scripts;
     const walletUtxo = await this.walletUtxo();
     const prev = readPeriodState(walletUtxo, this.scripts.hashes.perPeriod);
-    const accSpend = (prev.period === periodEnd ? prev.accSpend : 0) + Number(input.lovelace);
-    const changeAmount: Asset[] = walletUtxo.output.amount.map((a) =>
-      a.unit === "lovelace"
-        ? { unit: a.unit, quantity: (BigInt(a.quantity) - input.lovelace).toString() }
-        : a,
-    );
+    const accSpend = (prev.period === periodEnd ? prev.accSpend : 0) + Number(amount);
+    // A stablecoin payment carries its min-ADA out of the account too.
+    const payoutAmount: Asset[] =
+      unit === "lovelace"
+        ? [{ unit, quantity: amount.toString() }]
+        : [{ unit: "lovelace", quantity: PAYOUT_LOVELACE.toString() }, { unit, quantity: amount.toString() }];
+    const out = new Map(payoutAmount.map((a) => [a.unit, BigInt(a.quantity)]));
+    const changeAmount: Asset[] = walletUtxo.output.amount
+      .map((a) => (out.has(a.unit) ? { unit: a.unit, quantity: (BigInt(a.quantity) - out.get(a.unit)!).toString() } : a))
+      .filter((a) => a.unit === "lovelace" || BigInt(a.quantity) !== 0n);
     const parts = walletSpendParts({
       script: this.scripts.wallet,
       walletUtxo,
       settingsUtxo: await this.teamUtxo(),
       datum: walletDatum(this.scripts.hashes, { period: periodEnd, accSpend: input.tamper?.accSpend ?? accSpend }),
       payoutAddress: input.payee,
-      payoutAmount: [{ unit: "lovelace", quantity: input.lovelace.toString() }],
+      payoutAmount,
       changeAmount,
       signers: input.signers,
       spenderScripts: this.scripts.spenders,
@@ -876,15 +988,18 @@ export class Grant {
   }
 
   /**
-   * Build the close: burn the NFT and send everything the account holds to
-   * the refund address (the admin guard refuses anything less). Needs the
+   * Build the close: burn the NFT and send everything the account holds, its
+   * lovelace and any stablecoin, to the refund address (the admin guard
+   * refuses anything less). Needs the
    * notice applied first (`giveNotice`, then `applyTeam`): the guard reads the
    * team Settings and refuses while the team has members. `refundTo`
    * overrides the destination (the attack panel uses it).
    */
   async close(funder: TxWallet, opts: { refundTo?: string } = {}): Promise<BuiltTx> {
     const walletUtxo = await this.walletUtxo();
-    const held = BigInt(walletUtxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+    const held = quantityOf(walletUtxo.output.amount, "lovelace");
+    const { unit } = this.scripts;
+    const asset = unit === "lovelace" ? 0n : quantityOf(walletUtxo.output.amount, unit);
     const parts = [
       walletCloseParts({
         script: this.scripts.wallet,
@@ -898,7 +1013,7 @@ export class Grant {
       referenceInput({ utxo: await this.teamUtxo() }),
       output({
         address: opts.refundTo ?? this.deployment.refundAddress,
-        value: { lovelace: held },
+        value: asset > 0n ? { lovelace: held, [unit]: asset } : { lovelace: held },
       }),
     ];
     return this.builder.build(byReference(parts, await this.refs()), { payer: funder });

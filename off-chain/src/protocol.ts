@@ -101,6 +101,23 @@ export function feeOwed(c: ProtocolConfig, opened: number, lovelaceIn: bigint): 
   return BigInt(opened) * c.flatFee + (lovelaceIn * BigInt(c.feeBps)) / 10_000n;
 }
 
+/**
+ * The fee owed in a stablecoin budget's asset when `assetIn` of it enters
+ * accounts, on top of the lovelace part. Rounded down, as grant_guard does.
+ */
+export function assetFeeOwed(c: ProtocolConfig, assetIn: bigint): bigint {
+  return (assetIn * BigInt(c.feeBps)) / 10_000n;
+}
+
+/** The fee cap grant_guard holds the protocol to: 5% and 10 ADA. */
+export const MAX_FEE_BPS = 500;
+export const MAX_FLAT_FEE = 10_000_000n;
+
+/** Is the protocol's fee inside the cap? If not, grant_guard lets no money in. */
+export function feeWithinCap(c: Pick<ProtocolConfig, "flatFee" | "feeBps">): boolean {
+  return c.feeBps >= 0 && c.feeBps <= MAX_FEE_BPS && c.flatFee >= 0n && c.flatFee <= MAX_FLAT_FEE;
+}
+
 /** Launch the protocol Settings, owned by the wallet's key. */
 export async function launchProtocol(input: {
   provider: ChainProvider;

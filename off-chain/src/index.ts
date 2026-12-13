@@ -10,6 +10,8 @@
 // it needs.
 export * from "./chain.js";
 export * from "./grant.js";
+export * from "./budget.js";
 export * from "./history.js";
 export * from "./protocol.js";
 export * from "./refusal.js";
+export * from "./stablecoin.js";

@@ -1,0 +1,43 @@
+{
+  "mintTx": "0d0041ee4566f7d85f850da5d8df2a84c5805eaaea9eace81e42ef19ee58c129",
+  "record": {
+    "d": [
+      "{\"funderKeyHash\":\"552a99b76caf514475ef33398fe40c9d9398b103404601",
+      "8bf0e6d126\",\"refundAddress\":\"addr_test1qp2j4xdhdjh4z3r4auennrlyp",
+      "jwe8x93qdqyvqvt7rndzfj7c47scdz5d3pxj5unnwjtpcqmc5tyxszg2zrdqehsp",
+      "3nsc4xuqf\",\"teamSeed\":{\"txHash\":\"6c11a1acba155a7655202f0c8aea631",
+      "2cdc8a180f405fc22c8ba1cc55a7bdd86\",\"outputIndex\":2},\"protocol\":{",
+      "\"seedUtxo\":{\"txHash\":\"c991f36bd9453b9695b14240edbec0c3ae5b94b7cf",
+      "b1e3414ba4227fb725984c\",\"outputIndex\":1},\"authKeyHash\":\"f26a1b18",
+      "4c4fc1b110da463fab262f821774552434c61fd5e6e92c4e\",\"applyDelay\":0",
+      ",\"config\":{\"feeAddress\":\"addr_test1qrex5xccf38urvgsmfrrl2ex97ppw",
+      "az4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfsw",
+      "hds5k\",\"flatFee\":\"2000000\",\"feeBps\":100,\"paused\":false}},\"applyD",
+      "elay\":1800000,\"walletSeed\":{\"txHash\":\"2d4bc73e6d3259ab303a4cf311",
+      "0b856ec855d0eb6b07fbaa888a89bf0e7fc8ed\",\"outputIndex\":1},\"rules\"",
+      ":{\"perPaymentCap\":30000000,\"periodMs\":604800000,\"periodCap\":6000",
+      "0000,\"payees\":[\"addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq",
+      "0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r\",\"a",
+      "ddr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhux",
+      "csdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k\"]},\"tranches\":{\"seed",
+      "\":{\"txHash\":\"d7f6a2423391f0f925ad8064e6a013ebf146cc76e36bf872396",
+      "a66df8e080c0b\",\"outputIndex\":0},\"locked\":100000000,\"refTx\":\"def1",
+      "2c8a364b8a2f45bb1114bcc22bd2d2456b887059a23fee4f77ba29d694b0\"},\"",
+      "refsTx\":\"1f72356ecfd04d9dcc0726e84968e6a419c4a9ff6b3569f976d4c15",
+      "ac2bd2c04\"}"
+    ],
+    "v": 1
+  },
+  "walletAddress": "addr_test1wp3chc8txaucn3cnpcp7mr7gjqfkf0sv900k486uqup0r0spwwjx5",
+  "walletPolicy": "638be0eb377989c7130e03ed8fc8901364be0c2bdf6a9f5c0702f1be",
+  "adminWithdrawal": [
+    "stake_test17ra8l3ka4g32x2audt5dy3sa7rtjcnulv7xnl3xjtvykcesl58sds"
+  ],
+  "registered": [
+    "stake_test17pt8nkhmchmfv8d6vey64ges85ksgegjxv2m4u830jyxdgcspd9hw",
+    "stake_test17rj0epql8uacc7xya3r60ya96l670fahsvkuznrlw0nlg8g8l7s3k",
+    "stake_test17rjw9a4ukyewtveqtey3g7d6qtr0l9g0rsgwws25gncqxvsrclwkc",
+    "stake_test17z3pcjz6fg69wx8f7aspuy7sw6kt0gmlx7rj90697jwjjscpwaera",
+    "stake_test17zem0j8puwzsqteaprwxgfzskdekazd3m4mf4vdnhhy0m8sys2p95"
+  ]
+}

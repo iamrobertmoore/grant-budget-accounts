@@ -1,0 +1,38 @@
+{
+  "mintTx": "215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953",
+  "record": {
+    "d": [
+      "{\"funderKeyHash\":\"552a99b76caf514475ef33398fe40c9d9398b103404601",
+      "8bf0e6d126\",\"refundAddress\":\"addr_test1qp2j4xdhdjh4z3r4auennrlyp",
+      "jwe8x93qdqyvqvt7rndzfj7c47scdz5d3pxj5unnwjtpcqmc5tyxszg2zrdqehsp",
+      "3nsc4xuqf\",\"teamSeed\":{\"txHash\":\"d312fa1a46363d20b610d7f725cfefb",
+      "aa98d298b64dff97b443ad5fb80245616\",\"outputIndex\":2},\"protocol\":{",
+      "\"seedUtxo\":{\"txHash\":\"c991f36bd9453b9695b14240edbec0c3ae5b94b7cf",
+      "b1e3414ba4227fb725984c\",\"outputIndex\":1},\"authKeyHash\":\"f26a1b18",
+      "4c4fc1b110da463fab262f821774552434c61fd5e6e92c4e\",\"applyDelay\":0",
+      ",\"config\":{\"feeAddress\":\"addr_test1qrex5xccf38urvgsmfrrl2ex97ppw",
+      "az4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfsw",
+      "hds5k\",\"flatFee\":\"2000000\",\"feeBps\":100,\"paused\":false}},\"applyD",
+      "elay\":86400000,\"walletSeed\":{\"txHash\":\"0c95be1073a2aa76b0873f43c",
+      "bd34f98d3ed5e1f262bcb5825ed386615883a00\",\"outputIndex\":1},\"rules",
+      "\":{\"perPaymentCap\":20000000,\"periodMs\":604800000,\"periodCap\":400",
+      "00000,\"payees\":[\"addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90e",
+      "q0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r\",\"",
+      "addr_test1qzrpp6nf57499st29ggxjkd4ddld53ynlgwaqj4l3cumqy4g500utf",
+      "ac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnst2urrs\"]},\"refsTx\":\"10a234",
+      "74973f0791b8ac80eb9ef81f8c3b56ebfb77c0d0fc109e504d6bd28dc4\"}"
+    ],
+    "v": 1
+  },
+  "walletAddress": "addr_test1wqzj6ssr9z29jfg62rg2n7nzj8yqq0mszthfl0mdrrzwd5s6u0gdq",
+  "walletPolicy": "052d4203289459251a50d0a9fa6291c8003f7012ee9fbf6d18c4e6d2",
+  "adminWithdrawal": [
+    "stake_test17pywvj2lpaycxjef96htrweljd29x3t5mn3dzu2u2dypwqc3mh0lx"
+  ],
+  "registered": [
+    "stake_test17qm5efwl5ap64apj6qkjye9a6g36qhaktla950c5kcg035qja2652",
+    "stake_test17z08c5w67j5vrqauye0pnleemx66d4f2jszsaywpyrcxvacxrkhpt",
+    "stake_test17zjd32mupzgap8v97svc2gt8uc556qnrttqykwwlsmzh00swt967p",
+    "stake_test17zyhvyd50xzxn3gulv8yvnuz4xxqq8ekqe6wt3xpgaj3lwsxv88ax"
+  ]
+}
