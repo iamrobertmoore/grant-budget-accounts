@@ -966,6 +966,16 @@ test usd_pays_under_over_cap_terms() {
 
 // ------------------------------------------ v3: properties of the arithmetic
 
+/// Output quantities are never negative on chain, so neither are the fees and
+/// refunds the fuzzers try.
+fn non_negative(n: Int) -> Int {
+  if n < 0 {
+    0
+  } else {
+    n
+  }
+}
+
 /// Any fee rate in the cap, any amount, a fee near what is owed half the time.
 fn rate_amount_and_fee() -> Fuzzer<(Int, Int, Int)> {
   let fee_bps <- fuzz.and_then(fuzz.int_between(0, max_fee_bps))
@@ -974,7 +984,7 @@ fn rate_amount_and_fee() -> Fuzzer<(Int, Int, Int)> {
   let near <- fuzz.and_then(fuzz.bool())
   let fee <- fuzz.map(
     if near {
-      fuzz.int_between(owed - 3, owed + 3)
+      fuzz.int_between(non_negative(owed - 3), owed + 3)
     } else {
       fuzz.int_between(0, 2 * owed + 1)
     },
@@ -1008,7 +1018,7 @@ fn two_openings() -> Fuzzer<(Int, Int, Int)> {
   let a <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
   let b <- fuzz.and_then(fuzz.int_between(0, 1_000_000_000_000))
   let owed = ( a + b ) / 100
-  let fee <- fuzz.map(fuzz.int_between(owed - 3, owed + 3))
+  let fee <- fuzz.map(fuzz.int_between(non_negative(owed - 3), owed + 3))
   (a, b, fee)
 }
 
@@ -1037,7 +1047,7 @@ fn held_and_refund() -> Fuzzer<(Int, Int, Int)> {
   let total = held_a + held_b
   let refunded <- fuzz.map(
     if near {
-      fuzz.int_between(total - 3, total + 3)
+      fuzz.int_between(non_negative(total - 3), total + 3)
     } else {
       fuzz.int_between(0, 2 * total)
     },
