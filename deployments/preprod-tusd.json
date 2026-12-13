@@ -1,0 +1,20 @@
+{
+  "network": "preprod",
+  "note": "A test token with no value.",
+  "policyId": "eddd8da395b620fda2c1849b918364f51b0ae1a060f40a883a6d46bd",
+  "assetName": "74555344",
+  "ticker": "tUSD",
+  "decimals": 6,
+  "unit": "eddd8da395b620fda2c1849b918364f51b0ae1a060f40a883a6d46bd74555344",
+  "policy": {
+    "type": "sig",
+    "keyHash": "552a99b76caf514475ef33398fe40c9d9398b1034046018bf0e6d126"
+  },
+  "mints": [
+    {
+      "tx": "44a6aca9f1d4d62fa844a5ec6afb38c869b2ad0e28f47315e74f50aad9561fab",
+      "quantity": "100000000000",
+      "to": "addr_test1qp2j4xdhdjh4z3r4auennrlypjwe8x93qdqyvqvt7rndzfj7c47scdz5d3pxj5unnwjtpcqmc5tyxszg2zrdqehsp3nsc4xuqf"
+    }
+  ]
+}

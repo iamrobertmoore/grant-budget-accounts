@@ -4,33 +4,33 @@
   "teamAddress": "addr_test1qzrpp6nf57499st29ggxjkd4ddld53ynlgwaqj4l3cumqy4g500utfac3r6wvsygpnvt57a5ht0edjs0n6ejlwvuytnst2urrs",
   "teamKeyHash": "8610ea69a7aa52c16a2a106959b56b7eda4493fa1dd04abf8e39b012",
   "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
-  "mintTx": "215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953",
+  "mintTx": "17575c3410dceaa6498dc5317e085abdd17ae3fa9cc5f65028c252e23a1de781",
   "openTxs": [
-    "0c95be1073a2aa76b0873f43cbd34f98d3ed5e1f262bcb5825ed386615883a00",
-    "10a23474973f0791b8ac80eb9ef81f8c3b56ebfb77c0d0fc109e504d6bd28dc4",
-    "215fb9892337669952db4af50cd25782fabd61456ec42bd308cfea1359a60953"
+    "e98aa8add871399956b1f37a3d1203d99a4824800bd3ed029f35d6c811949479",
+    "d86ba62df371273bd983b900065a822850edd8db6b1912641267bba692918c46",
+    "17575c3410dceaa6498dc5317e085abdd17ae3fa9cc5f65028c252e23a1de781"
   ],
   "payments": [
-    "7b73986a860322ce962a8a0f7f0a899ea51dc805ff661b4ed0ace4b6c3172758",
-    "3d3ff3bd5a9ef461bdc9c419b1dc01ee97da02e13aca5f2d21ccbc32df26631e"
+    "fd13830e06f7788d9e47f9d0d98a5a8a39a5ac6f405e32996dd4473557e2f97d",
+    "acdcb22c6ea57c8269e749039626449a691f6aca89a134b2d167771e0576458b"
   ],
   "refused": [
     {
       "attempt": "25 ADA in one payment (cap 20 ADA)",
       "script": "lovelace_spending_limit",
-      "tx": "32c49b5eecddbc8d39c69280f365e1dc88924b13c40a18091c78eeef1c77694b",
+      "tx": "4051e5b0738ca98333949175b3cc94cd7c438d5acc55e5b60cdb62ee7f3a7a21",
       "lovelace": "25000000"
     },
     {
       "attempt": "5 ADA to an address not on the payee list",
       "script": "full_recipient_allow_list",
-      "tx": "50700c28a2cb2eac85395aa9e6c36c907f8af9804a5a57c0dbe9e4a6ba998800",
+      "tx": "0d19d476e1115556c762937f145f4ca7587cd9773fb38dd5d11ba80f47aacdc5",
       "lovelace": "5000000"
     },
     {
       "attempt": "15 ADA more this week (30 of 40 ADA spent)",
       "script": "lovelace_spending_period_limit",
-      "tx": "d4dbfa75d492496276e8ff4d3bb39746fb5280b26c731165aa772e0505a61227",
+      "tx": "634ed75136e8f08054183883193135504a20d9f5a884c44b20718164db143d9f",
       "lovelace": "15000000",
       "reached": "45000000"
     }

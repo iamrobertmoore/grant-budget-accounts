@@ -1,0 +1,47 @@
+{
+  "network": "preprod",
+  "budget": {
+    "policyId": "eddd8da395b620fda2c1849b918364f51b0ae1a060f40a883a6d46bd",
+    "assetName": "74555344",
+    "ticker": "tUSD",
+    "decimals": 6
+  },
+  "teamAddress": "addr_test1qrex5xccf38urvgsmfrrl2ex97ppwaz4ys6vv874um5jcns2j0suhuxcsdvank0pmx9gvvwjcwht9yqdq7swgg0efhfswhds5k",
+  "teamKeyHash": "f26a1b184c4fc1b110da463fab262f821774552434c61fd5e6e92c4e",
+  "contractorAddress": "addr_test1qzk8pucdvjq8duxmwz8e323kv7e2xsnmxn90eq0cp20j66wk4q8t9pt35u3009fndv024qw7gd380k4rfruvrj9cw0sqturz9r",
+  "mintTx": "8d8e47bffb85a17c8a6a14a8a44b2c58220ffdf8bb6bff573c05ab0eaa4a0f1d",
+  "openTxs": [
+    "c068095b61b751dc5518beb5a18f7959867abc134feacd5a0c087f07c5acf86e",
+    "d88f42d91cfd05816766de5f2bc59faaad666cb0df72110cdc8b2440ba002b14",
+    "7544ce5fc30fb453efea7fd4aac123a4b4d4daae7dfb537cca14ba1347159549",
+    "8d8e47bffb85a17c8a6a14a8a44b2c58220ffdf8bb6bff573c05ab0eaa4a0f1d"
+  ],
+  "fee": {
+    "lovelace": "2200000",
+    "tusd": "50000000"
+  },
+  "payments": [
+    "e6b1118c05c7d47391378a44f2e0d15cbce404d80524622c32c4ac6ec33586eb",
+    "7a5b847991aa18d82e3f570b9408033e46f67eb72cd0b5ede6cc53a12e5dfc5b"
+  ],
+  "refused": [
+    {
+      "attempt": "550 tUSD in one payment (cap 500 tUSD)",
+      "script": "asset_spending_limit",
+      "tx": "63a9e2ddb4deb77c4b02746e64461346a8c901e437e1a7527b01005917b8aa03",
+      "amount": "550000000"
+    },
+    {
+      "attempt": "50 tUSD to an address not on the payee list",
+      "script": "full_recipient_allow_list",
+      "tx": "d6094a859791f58b37012790a139933657cd795c5fde9c83ed6f1476578e0154",
+      "amount": "50000000"
+    },
+    {
+      "attempt": "200 tUSD with 150 tUSD released (4,000 tUSD locked)",
+      "script": "tranche_floor",
+      "tx": "78abe4aa93de6c5b217126b934f9f18aa8c44c7f0d34b1820efda6ca9c8d4ae3",
+      "amount": "200000000"
+    }
+  ]
+}
