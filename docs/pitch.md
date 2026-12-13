@@ -23,7 +23,7 @@ Sources: docs.projectcatalyst.io, Fund 14 parameters; Cardano Forum, Fund 14 res
 ## 3. The funder pays, on chain. The first buyer is a DAO grant committee.
 *Who pays*
 
-- **DAO grant committees** They hand out their own treasury in public and get asked in public where it went. One audit link per grant answers that. A 2-of-3 committee already owns a grant on preprod. **The first buyer.**
+- **DAO grant committees** They hand out their own treasury in public and get asked in public where it went. One audit link per grant answers that. A grant owned by a 2-of-3 committee (mine, for the demo) runs on preprod. **The first buyer.**
 - **Teams that got a grant** A funded team paying contractors: each contractor sees a budget reserved for them, and the audit link replaces spend reports. Whether a Catalyst grant may pay a 1% fee is Catalyst's call, so teams come second.
 - **Protocol treasuries** Protocols paying contributors, who want a budget per team rather than a signature per invoice, and milestones held back until delivered.
 
@@ -76,7 +76,7 @@ Rates live in the contracts library's Settings. They're read only when money com
 
 At ADA $0.125 (13 Dec 2026). Fund 14's challenge budgets, 18.6M ADA, are about $2.3M. Sources: Intersect via Bitcoinist, 19 Aug 2025; Coinglass.
 
-## 8. What a funder gets that the alternatives don't give
+## 8. Milestone escrow decides when money leaves. A grant account decides where it goes.
 *Why pay 1%*
 
 |  | Plain wallet | Committee multisig | Milestone escrow | Grant account |
@@ -140,6 +140,7 @@ contracts-library v0.2.0 · Aiken · MeshJS · Yaci devnet · Koios · github.co
 - **Why not fork it and set the fee to zero?** You can: the code is open. The fee buys the audited, maintained deployment and the hosted audit pages. At $100k a year of grants, 1% is $1k, and an audit of your own costs far more.
 - **Who asked for this?** Nobody yet: no customers and no letters of intent. That's why the ask is one pilot.
 - **What if the team and a contractor collude?** Inside the caps, nothing stops them, and I say so. The funder picks the payees, the weekly cap bounds the loss, milestones hold the rest back, and the funder can close with notice.
+- **Why not Intersect's open treasury contracts?** They're built for one treasury, an administrator and set-up per project. A small committee would need its own deployment and audit; here a grant is three transactions.
 - **Why not milestone escrow?** Escrow decides when money leaves; once a tranche is out, nothing limits where it goes. This account does both: `tranche_floor` is the milestone lock, inside the payee list and caps.
 
 ## 15. Three things would get this to a first paying round
