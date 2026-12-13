@@ -17,7 +17,8 @@ use contracts_library/settings/types.{SettingsDatum} as settings_types
 use contracts_library/smart_wallet/types.{
   Close, Deposit, SpendRedeemer, UpdatePermissions, WalletConfig,
 }
-use grant.{GrantProtocol, grant_token_name}
+use contracts_library/smart_wallet/types.{Spend as Pay} as wallet_types
+use grant.{GrantProtocol, grant_token_name, max_fee_bps, max_flat_fee}
 use grant_guard.{Admin, DepositGate, Role}
 
 // ---------------------------------------------------------------- fixtures
@@ -92,7 +93,12 @@ fn protocol(paused: Bool) -> GrantProtocol {
 }
 
 fn protocol_input(policy: ByteArray, paused: Bool) -> Input {
-  let current: Data = protocol(paused)
+  protocol_input_with(policy, protocol(paused))
+}
+
+/// The protocol Settings holding any fee terms, even ones over the cap.
+fn protocol_input_with(policy: ByteArray, p: GrantProtocol) -> Input {
+  let current: Data = p
   Input {
     output_reference: ref(99),
     output: Output {
@@ -499,4 +505,107 @@ test deposits_with_no_continuing_account() fail {
   let tx = deposit_tx(10 * ada, ada / 10)
   expect [_acc, ..rest] = tx.outputs
   run(DepositGate, Transaction { ..tx, outputs: rest })
+}
+
+// ------------------------------------------------------------- v3: fee cap
+
+/// The live protocol Settings replaced by ones holding these fee terms.
+fn with_terms(tx: Transaction, flat_fee: Int, fee_bps: Int) -> Transaction {
+  Transaction {
+    ..tx,
+    reference_inputs: [
+      protocol_input_with(
+        protocol_policy,
+        GrantProtocol {
+          fee_address: fee_address(),
+          flat_fee,
+          fee_bps,
+          paused: False,
+        },
+      ),
+      team_input(team_policy, []),
+    ],
+  }
+}
+
+test opens_at_the_fee_cap() {
+  // 10 ADA flat + 5% of 100 ADA = 15 ADA.
+  run(
+    Admin,
+    open_tx(100 * ada, 15 * ada) |> with_terms(max_flat_fee, max_fee_bps),
+  )
+}
+
+test opens_at_the_cap_paying_one_lovelace_short() fail {
+  run(
+    Admin,
+    open_tx(100 * ada, 15 * ada - 1) |> with_terms(max_flat_fee, max_fee_bps),
+  )
+}
+
+test opens_with_the_rate_one_bps_over_the_cap() fail {
+  // Paying far more than owed does not help: over-cap terms refuse money in.
+  run(
+    Admin,
+    open_tx(100 * ada, 50 * ada) |> with_terms(2 * ada, max_fee_bps + 1),
+  )
+}
+
+test opens_with_the_flat_fee_one_lovelace_over_the_cap() fail {
+  run(Admin, open_tx(100 * ada, 50 * ada) |> with_terms(max_flat_fee + 1, 100))
+}
+
+test opens_with_a_negative_rate() fail {
+  // A negative rate would make the fee owed shrink below the flat fee.
+  run(Admin, open_tx(100 * ada, 50 * ada) |> with_terms(2 * ada, -1))
+}
+
+test opens_with_a_negative_flat_fee() fail {
+  run(Admin, open_tx(100 * ada, 50 * ada) |> with_terms(-1, 100))
+}
+
+test deposits_under_over_cap_terms() fail {
+  run(DepositGate, deposit_tx(50 * ada, 50 * ada) |> with_terms(2 * ada, 1_000))
+}
+
+test closes_under_over_cap_terms() {
+  // A close reads no protocol Settings, so the funder's refund never waits on
+  // the operator fixing the fee.
+  run(
+    Admin,
+    close_tx([funder_key], 70 * ada) |> with_terms(max_flat_fee + 1, 10_000),
+  )
+}
+
+test pays_under_over_cap_terms() {
+  // A team payment: no money enters, so the guard reads no fee terms.
+  let tx = Transaction {
+    ..base([]),
+    inputs: [spending(account, 0, 100 * ada)],
+    outputs: [
+      account_output(account, 60 * ada),
+      pay(from_verification_key(other_key), 40 * ada),
+    ],
+  }
+  run(DepositGate, tx |> with_redeemer(0, Pay) |> with_terms(-5, 10_000))
+}
+
+fn any_terms() -> Fuzzer<(Int, Int)> {
+  let flat_fee <- fuzz.and_then(fuzz.int_between(-1_000, 2 * max_flat_fee))
+  let fee_bps <- fuzz.map(fuzz.int_between(-100, 2 * max_fee_bps))
+  (flat_fee, fee_bps)
+}
+
+/// With the fee paid in full, opening passes exactly when the operator's
+/// terms are inside the cap.
+test prop_fee_cap_is_exact(c via any_terms()) {
+  let (flat_fee, fee_bps) = c
+  let generous = 100 * ada
+  let in_cap = and {
+    flat_fee >= 0,
+    flat_fee <= max_flat_fee,
+    fee_bps >= 0,
+    fee_bps <= max_fee_bps,
+  }
+  run(Admin, open_tx(100 * ada, generous) |> with_terms(flat_fee, fee_bps)) == in_cap
 }

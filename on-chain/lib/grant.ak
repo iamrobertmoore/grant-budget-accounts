@@ -27,6 +27,12 @@ use contracts_library/smart_wallet/utils.{get_wallet_config} as wallet_utils
 /// Asset name of every grant account's NFT: "GRANT".
 pub const grant_token_name: AssetName = "GRANT"
 
+/// The highest fee rate the operator may set: 500 basis points (5%).
+pub const max_fee_bps: Int = 500
+
+/// The highest flat fee per grant the operator may set: 10 ADA.
+pub const max_flat_fee: Int = 10_000_000
+
 /// The protocol-wide configuration, held as `current` in a library Settings
 /// instance (located by its NFT, whose policy is a validator parameter).
 pub type GrantProtocol {
@@ -168,9 +174,22 @@ pub fn read_protocol(
   p
 }
 
-/// Money entering grant accounts: the protocol is live and its fee is paid.
-/// The protocol settings are read only then, so a payment or a close never
-/// depends on them: the operator cannot hold a funder's refund hostage.
+/// The operator's fee terms are inside the cap this validator hard-codes. If
+/// they are not, I refuse money in rather than charge a capped fee: a funder
+/// never pays more than the cap, and never pays under terms nobody meant.
+pub fn fee_within_cap(p: GrantProtocol) -> Bool {
+  and {
+    p.fee_bps >= 0,
+    p.fee_bps <= max_fee_bps,
+    p.flat_fee >= 0,
+    p.flat_fee <= max_flat_fee,
+  }
+}
+
+/// Money entering grant accounts: the protocol is live, its fee terms are
+/// inside the cap, and its fee is paid. The protocol settings are read only
+/// then, so a payment or a close never depends on them: the operator cannot
+/// hold a funder's refund hostage.
 pub fn fee_rule(
   a: Activity,
   tx: Transaction,
@@ -180,7 +199,11 @@ pub fn fee_rule(
   let entering = a.opened > 0 || a.deposited > 0
   if entering {
     let p = read_protocol(tx, protocol_policy, protocol_name)
-    !p.paused && paid_to(tx, p.fee_address) >= fee_owed(p, a)
+    and {
+      !p.paused,
+      fee_within_cap(p),
+      paid_to(tx, p.fee_address) >= fee_owed(p, a),
+    }
   } else {
     True
   }

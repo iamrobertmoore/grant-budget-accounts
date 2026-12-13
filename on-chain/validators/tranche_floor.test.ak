@@ -6,8 +6,7 @@ use cardano/address.{Credential, Script, from_script, from_verification_key}
 use cardano/assets.{add, from_lovelace}
 use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
-  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
-  placeholder,
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
 }
 use contracts_library/settings/types.{SettingsDatum} as settings_types
 use contracts_library/smart_wallet/types.{WalletDatum}
@@ -20,9 +19,11 @@ const wallet_hash = #"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 
 const own_hash = #"7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
 
-const release_policy = #"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+const release_policy =
+  #"5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
 
-const forged_policy = #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+const forged_policy =
+  #"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
 
 const settings_name = "settings"
 
@@ -63,7 +64,9 @@ fn release(policy: ByteArray, locked: Int) -> Input {
     output: Output {
       address: from_script(policy),
       value: from_lovelace(2 * ada) |> add(policy, settings_name, 1),
-      datum: InlineDatum(SettingsDatum { current, next: None, next_apply: None }),
+      datum: InlineDatum(
+        SettingsDatum { current, next: None, next_apply: None },
+      ),
       reference_script: None,
     },
   }
@@ -156,13 +159,12 @@ test without_the_release_settings_at_all() fail {
 test counts_a_decoy_output_without_the_grant_token() fail {
   // 400 ADA leaves; a decoy at the wallet address without the NFT "keeps" 300.
   let tx = payment(500 * ada, 400 * ada, 300 * ada)
-  let decoy =
-    Output {
-      address: from_script(wallet_hash),
-      value: from_lovelace(300 * ada),
-      datum: InlineDatum(datum()),
-      reference_script: None,
-    }
+  let decoy = Output {
+    address: from_script(wallet_hash),
+    value: from_lovelace(300 * ada),
+    datum: InlineDatum(datum()),
+    reference_script: None,
+  }
   run(Transaction { ..tx, outputs: [decoy, ..tx.outputs] })
 }
 
@@ -184,12 +186,18 @@ test unregistered_out_of_band() fail {
   // Nobody may drop the floor's stake registration (which would freeze every
   // payment) while its wallet still lists it.
   let tx = payment(500 * ada, 100 * ada, 300 * ada)
-  publish(tx, UnregisterCredential { credential: Script(own_hash), refund: Never })
+  publish(
+    tx,
+    UnregisterCredential { credential: Script(own_hash), refund: Never },
+  )
 }
 
 test registering_with_the_canonical_marker() {
   let tx = Transaction { ..placeholder, outputs: [account(500 * ada)] }
-  publish(tx, RegisterCredential { credential: Script(own_hash), deposit: Never })
+  publish(
+    tx,
+    RegisterCredential { credential: Script(own_hash), deposit: Never },
+  )
 }
 
 // ------------------------------------------------------------------ property
