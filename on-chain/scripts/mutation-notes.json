@@ -1,0 +1,3 @@
+{
+  "lib/grant.ak | a.closing == 0 || paid_to(tx, refund) >= a.closing | 0 -> 1": "Equivalent. With nothing closing, `paid_to >= 0` holds anyway, so the guard only matters for an account of exactly 1 lovelace, which the ledger's minimum UTxO value rules out."
+}

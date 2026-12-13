@@ -12,6 +12,11 @@ build:
 test:
     @aiken check
 
+# Mutation testing: change the sources one step at a time, run the tests on
+# each change, and write MUTATION.md. Slow (minutes), so not part of `test`.
+mutate:
+    @node scripts/mutate.mjs
+
 clean:
     @rm -rf build/
     @rm -f plutus.json
