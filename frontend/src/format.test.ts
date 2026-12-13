@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ada, duration, short, toLovelace } from "./format";
+import { ada, duration, money, moneyOf, oneOf, short, tickerOf, toLovelace, toUnits } from "./format";
 
 describe("format", () => {
   it("reads ADA amounts exactly, and refuses anything else", () => {
@@ -23,5 +23,36 @@ describe("format", () => {
     expect(duration(24 * 3_600_000)).toBe("24 hours");
     expect(duration(300_000)).toBe("5 minutes");
     expect(short("a".repeat(64), 4, 4)).toBe("aaaa…aaaa");
+  });
+
+  const tusd = { ticker: "tUSD", decimals: 6 };
+
+  it("writes a stablecoin grant's amounts in its unit, never as ADA", () => {
+    expect(money(25_000_000n, tusd)).toBe("25.00 tUSD");
+    expect(money(1_234_567_890n, tusd)).toBe("1,234.56 tUSD");
+    expect(money(500_000n, tusd)).toBe("0.50 tUSD");
+    expect(money(0n, tusd)).toBe("0.00 tUSD");
+    expect(money(-3_000_000n, tusd)).toBe("−3.00 tUSD");
+    expect(money(25_000_000n, tusd)).not.toContain("ADA");
+    expect(moneyOf(tusd)(150_000_000n)).toBe("150.00 tUSD");
+    expect(money(7n, { ticker: "PTS", decimals: 0 })).toBe("7 PTS");
+  });
+
+  it("writes an ADA grant's amounts exactly as before", () => {
+    expect(money(15_000_000n, null)).toBe("15 ADA");
+    expect(moneyOf(undefined)(2_900_000n)).toBe("2.9 ADA");
+    expect(tickerOf(null)).toBe("ADA");
+    expect(tickerOf(tusd)).toBe("tUSD");
+    expect(oneOf(null)).toBe(1_000_000n);
+    expect(oneOf({ ticker: "X", decimals: 2 })).toBe(100n);
+  });
+
+  it("reads amounts typed in the grant's unit", () => {
+    expect(toUnits("25", tusd)).toBe(25_000_000n);
+    expect(toUnits("1,000.5", tusd)).toBe(1_000_500_000n);
+    expect(toUnits("15", null)).toBe(15_000_000n);
+    expect(() => toUnits("0.0000001", tusd)).toThrow(/tUSD/);
+    expect(() => toUnits("1.5", { ticker: "PTS", decimals: 0 })).toThrow();
+    expect(toUnits("12", { ticker: "PTS", decimals: 0 })).toBe(12n);
   });
 });

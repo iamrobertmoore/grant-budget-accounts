@@ -1,14 +1,15 @@
-import type { GrantState } from "../data";
+import { capScripts, type GrantState, triedOf } from "../data";
 import type { Gate, Packet } from "../engine";
-import { ada } from "../format";
+import { tickerOf } from "../format";
 
 /** One gate per spending script, in the order the engine draws them. */
 export function gatesFor(s: GrantState): Gate[] {
   const r = s.grant.deployment.rules;
+  const caps = capScripts(s.budget);
   return [
     { label: "Listed payees only", short: "Payee", script: "full_recipient_allow_list" },
-    { label: `Under ${ada(BigInt(r.perPaymentCap))} a payment`, short: "Cap", script: "lovelace_spending_limit" },
-    { label: `${ada(BigInt(r.periodCap))} a week`, short: "Week", script: "lovelace_spending_period_limit" },
+    { label: `Under ${s.fmt(BigInt(r.perPaymentCap))} a payment`, short: "Cap", script: caps.perPayment },
+    { label: `${s.fmt(BigInt(r.periodCap))} a week`, short: "Week", script: caps.perPeriod },
     ...(s.grant.deployment.tranches ? [{ label: "Locked tranche", short: "Lock", script: "tranche_floor" }] : []),
   ];
 }
@@ -21,9 +22,10 @@ export function replayFor(s: GrantState, gates: Gate[]): { packets: Packet[]; pa
     if (e.kind !== "refused") return [];
     const r = s.refusals.find((x) => x.tx === e.tx);
     const at = r ? gateOf.get(r.script) : undefined;
-    return r && at !== undefined ? [{ amount: r.lovelace ? ada(BigInt(r.lovelace)) : "ADA", refusedAt: at }] : [];
+    const tried = r ? triedOf(r) : undefined;
+    return r && at !== undefined ? [{ amount: tried !== undefined ? s.fmt(tried) : tickerOf(s.budget), refusedAt: at }] : [];
   });
-  const paid: Packet[] = newest.flatMap((e) => (e.kind === "paid" ? [{ amount: ada(e.lovelace), refusedAt: null }] : []));
+  const paid: Packet[] = newest.flatMap((e) => (e.kind === "paid" ? [{ amount: s.fmt(e.amount), refusedAt: null }] : []));
   const packets: Packet[] = [];
   for (let i = 0; i < Math.max(refused.length, paid.length); i++) {
     if (refused[i]) packets.push(refused[i]!);

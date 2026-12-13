@@ -32,3 +32,40 @@ export function toLovelace(input: string): bigint {
   const [w, f = ""] = t.split(".");
   return BigInt(w!) * ADA + BigInt(f.padEnd(6, "0"));
 }
+
+/** What a grant counts in: ADA (null or absent), or a stablecoin's ticker and decimals. */
+export type Unit = { ticker: string; decimals: number } | null | undefined;
+
+/** The unit's name: "ADA" or the stablecoin's ticker. */
+export const tickerOf = (u: Unit): string => (u ? u.ticker : "ADA");
+
+/** One whole unit in base units: 1 ADA is 1,000,000 lovelace; 1 tUSD is 10^6. */
+export const oneOf = (u: Unit): bigint => (u ? 10n ** BigInt(u.decimals) : ADA);
+
+/**
+ * An amount in the grant's unit. ADA as `ada` writes it (15 ADA, 2.9 ADA);
+ * a stablecoin with two decimals, as money is written: 25.00 tUSD.
+ */
+export function money(amount: bigint | number, u: Unit): string {
+  if (!u) return ada(amount);
+  const n = BigInt(amount);
+  const neg = n < 0n;
+  const v = neg ? -n : n;
+  const one = oneOf(u);
+  const whole = v / one;
+  const cents = u.decimals >= 2 ? ((v % one) / 10n ** BigInt(u.decimals - 2)).toString().padStart(2, "0") : "";
+  return `${neg ? "−" : ""}${whole.toLocaleString("en-GB")}${cents ? `.${cents}` : ""} ${u.ticker}`;
+}
+
+/** A formatter bound to one grant's unit. */
+export const moneyOf = (u: Unit) => (amount: bigint | number) => money(amount, u);
+
+/** Read an amount typed in the grant's unit into base units, exactly. */
+export function toUnits(input: string, u: Unit): bigint {
+  if (!u) return toLovelace(input);
+  const t = input.trim().replace(/,/g, "");
+  const frac = u.decimals > 0 ? `(\\.\\d{1,${u.decimals}})?` : "";
+  if (!new RegExp(`^\\d+${frac}$`).test(t)) throw new Error(`"${input}" is not a ${u.ticker} amount`);
+  const [w, f = ""] = t.split(".");
+  return BigInt(w!) * oneOf(u) + BigInt(f.padEnd(u.decimals, "0") || "0");
+}

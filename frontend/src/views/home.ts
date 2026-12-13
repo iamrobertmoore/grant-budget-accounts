@@ -1,14 +1,16 @@
 import { explorer } from "../chain";
-import { published } from "../data";
+import { published, triedOf } from "../data";
 import { clear, h } from "../dom";
 import { engineConsole } from "../engine";
-import { ada, short } from "../format";
+import { moneyOf, short, tickerOf } from "../format";
 import { currentField } from "../hero";
 import { chip } from "../status";
 
 const RULE_NAME: Record<string, string> = {
   lovelace_spending_limit: "per-payment cap",
   lovelace_spending_period_limit: "weekly cap",
+  asset_spending_limit: "per-payment cap",
+  asset_spending_period_limit: "weekly cap",
   full_recipient_allow_list: "payee list",
   tranche_floor: "milestone lock",
 };
@@ -21,11 +23,11 @@ function tape(): HTMLElement | null {
   while (items.length < 8) items = items.concat(items);
   const one = (k: number) =>
     h("div", { class: "tape-run", "aria-hidden": k ? "true" : null },
-      items.map(({ r }) =>
+      items.map(({ r, g }) =>
         h("a", { class: "tape-item", href: explorer.tx(r.tx), target: "_blank", rel: "noopener", tabindex: k ? -1 : null },
           h("i", { "aria-hidden": "true" }),
           h("b", {}, "Refused"),
-          h("span", {}, r.lovelace ? `${ada(BigInt(r.lovelace))}, ` : "", RULE_NAME[r.script] ?? r.script),
+          h("span", {}, triedOf(r) !== undefined ? `${moneyOf(g.budget)(triedOf(r)!)}, ` : "", RULE_NAME[r.script] ?? r.script),
           h("code", {}, r.script),
           h("span", { class: "tx" }, short(r.tx, 8, 6)))));
   return h("div", { class: "tape", role: "region", "aria-label": "Payments refused on chain, each linked to its preprod transaction" },
@@ -111,7 +113,7 @@ export function homeView(root: HTMLElement): void {
         published.length === 0 ? h("p", { class: "muted" }, "No grants are published for this network yet.") : null,
         published.map((p) =>
           h("a", { class: "sheet grant-row", href: `#/g/${p.mintTx}` },
-            h("div", {}, h("div", { class: "t" }, p.title), h("div", { class: "muted small mono" }, short(p.mintTx, 12, 8))),
+            h("div", {}, h("div", { class: "t" }, p.title), h("div", { class: "muted small mono" }, short(p.mintTx, 12, 8), p.budget ? ` · counted in ${tickerOf(p.budget)}` : "")),
             p.refused?.length ? h("span", { class: "muted small" }, `${p.refused.length} refused on chain`) : h("span", {}),
             chip(p.open ? "allowed" : "funder", p.open ? "Open" : "Closed"),
           ))),

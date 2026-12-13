@@ -1,9 +1,9 @@
-import { configOf, feeOwed, feePaid, Grant, keyHashOf } from "grant-budget-accounts-off-chain/browser";
+import { type Budget, configOf, feeOutput, Grant, type GrantRules, keyHashOf } from "grant-budget-accounts-off-chain/browser";
 
 import { confirmed, explorer, networkInput, provider } from "../chain";
-import { protocolDeployment } from "../data";
+import { protocolDeployment, testStablecoin } from "../data";
 import { append, clear, h } from "../dom";
-import { ada, ADA, short, toLovelace } from "../format";
+import { ada, ADA, money, oneOf, short, tickerOf, toUnits } from "../format";
 import { connected } from "../wallet";
 
 // Open a grant: the funder sets the team, the rules and the money, and signs
@@ -18,6 +18,9 @@ function check(): SVGSVGElement {
   return svg;
 }
 
+/** ADA a stablecoin grant keeps for the min-ADA each payment carries out. */
+const STABLE_FLOAT = 20n * ADA;
+
 const STEPS = ["Team, guard and seed", "Scripts published on chain", "Account minted and funded"];
 const TRANCHE_STEPS = ["Team, guard and seed", "Milestone lock set", "Scripts published on chain", "Account minted and funded"];
 
@@ -26,7 +29,30 @@ export function openView(root: HTMLElement): void {
   const protocol = protocolDeployment();
   const field = (id: string, label: string, input: HTMLElement, hint?: string) =>
     h("label", { class: "field", for: id }, label, input, hint ? h("span", { class: "hint" }, hint) : null);
-  const unit = (input: HTMLElement, u: string) => h("div", { class: "input-unit" }, input, h("span", {}, u));
+  // What the grant counts in: ADA, or the network's test stablecoin when the wallet holds some.
+  const stable = testStablecoin();
+  let budget: Budget | null = null;
+  const unitTags: HTMLElement[] = [];
+  const unit = (input: HTMLElement, u: string) => {
+    const tag = h("span", {}, u);
+    if (u === "ADA") unitTags.push(tag);
+    return h("div", { class: "input-unit" }, input, tag);
+  };
+  const budgetSel = h("select", { id: "budget" }, h("option", { value: "ada" }, "ADA"));
+  const budgetField = h("label", { class: "field", for: "budget", hidden: true }, "Budget in", budgetSel,
+    h("span", { class: "hint" }, stable ? `${stable.ticker} is a test stablecoin with no value. A ${stable.ticker} grant also holds ${ada(STABLE_FLOAT)} for the ADA each payment must carry.` : ""));
+  if (stable && me) {
+    void me.wallet.getBalance().then((assets) => {
+      if (!assets.some((a) => a.unit === stable.unit && BigInt(a.quantity) > 0n)) return;
+      budgetSel.append(h("option", { value: "stable" }, stable.ticker));
+      budgetField.hidden = false;
+    }).catch(() => undefined);
+  }
+  budgetSel.addEventListener("change", () => {
+    budget = budgetSel.value === "stable" && stable ? { policyId: stable.policyId, assetName: stable.assetName, ticker: stable.ticker, decimals: stable.decimals } : null;
+    for (const t of unitTags) t.textContent = tickerOf(budget);
+    updateFee();
+  });
 
   const members = h("textarea", { id: "members", spellcheck: "false", placeholder: "addr_test1…" }, me?.address ?? "");
   const threshold = h("input", { id: "threshold", inputmode: "numeric", value: "1" });
@@ -41,8 +67,10 @@ export function openView(root: HTMLElement): void {
   const updateFee = () => {
     if (!protocol) return;
     try {
-      const fee = feePaid(feeOwed(configOf(protocol), 1, toLovelace(amount.value)));
-      feeNote.textContent = `Protocol fee on opening: ${ada(fee)}. Network fees and about 60 ADA of refundable script deposits come on top.`;
+      const value = toUnits(amount.value, budget);
+      const { fee, assetFee } = budget ? feeOutput(configOf(protocol), 1, STABLE_FLOAT, value) : feeOutput(configOf(protocol), 1, value, 0n);
+      const parts = budget ? `${ada(fee)} and ${money(assetFee, budget)}` : ada(fee);
+      feeNote.textContent = `Protocol fee on opening: ${parts}. Network fees and about 60 ADA of refundable script deposits come on top.`;
     } catch {
       feeNote.textContent = "";
     }
@@ -68,8 +96,8 @@ export function openView(root: HTMLElement): void {
     clear(out);
     let team: string[];
     let payeeList: string[];
-    let rules: { perPaymentCap: number; periodMs: number; periodCap: number; payees: string[] };
-    let lovelace: bigint;
+    let rules: GrantRules;
+    let value: bigint;
     let locked: bigint;
     let t: number;
     let delayMs: number;
@@ -81,16 +109,16 @@ export function openView(root: HTMLElement): void {
       if (!team.length) throw new Error("Add at least one team key.");
       if (!Number.isInteger(t) || t < 1 || t > team.length) throw new Error("Signatures needed must be between 1 and the number of team keys.");
       if (!payeeList.length) throw new Error("Add at least one payee.");
-      const per = toLovelace(perPayment.value);
-      const week = toLovelace(weekly.value);
+      const per = toUnits(perPayment.value, budget);
+      const week = toUnits(weekly.value, budget);
       if (per > week) throw new Error("One payment cannot be allowed more than the whole week.");
-      lovelace = toLovelace(amount.value);
-      if (lovelace < 5n * ADA) throw new Error("Fund the grant with at least 5 ADA.");
-      locked = toLovelace(lockedIn.value || "0");
-      if (locked < 0n || locked > lovelace) throw new Error("The locked part must be between 0 and what you fund the grant with.");
+      value = toUnits(amount.value, budget);
+      if (value < 5n * oneOf(budget)) throw new Error(`Fund the grant with at least ${money(5n * oneOf(budget), budget)}.`);
+      locked = toUnits(lockedIn.value || "0", budget);
+      if (locked < 0n || locked > value) throw new Error("The locked part must be between 0 and what you fund the grant with.");
       delayMs = Math.round(Number(delay.value) * 3_600_000);
       if (!(delayMs >= 60_000)) throw new Error("The team-change delay must be at least a minute.");
-      rules = { perPaymentCap: Number(per), periodMs: 604_800_000, periodCap: Number(week), payees: payeeList };
+      rules = { perPaymentCap: Number(per), periodMs: 604_800_000, periodCap: Number(week), payees: payeeList, ...(budget ? { budget } : {}) };
     } catch (e) {
       out.append(h("div", { class: "notice error" }, String((e as Error).message)));
       return;
@@ -109,7 +137,7 @@ export function openView(root: HTMLElement): void {
         rules,
         applyDelay: delayMs,
         protocol,
-        lovelace,
+        ...(rules.budget ? { lovelace: STABLE_FLOAT, amount: value } : { lovelace: value }),
         locked,
         submit: async (built) => {
           await built.sign();
@@ -139,6 +167,7 @@ export function openView(root: HTMLElement): void {
         field("threshold", "Signatures needed per payment", threshold),
         field("delay", "Team-change delay", unit(delay, "hours"), "You can change the team, but only this long after announcing it."))),
     field("payees", "Payees", payees, "One preprod address per line. Money can go nowhere else."),
+    budgetField,
     h("div", { class: "two" },
       field("per", "Largest single payment", unit(perPayment, "ADA"), "A payment must be strictly below this."),
       field("weekly", "Most paid in one week", unit(weekly, "ADA"))),

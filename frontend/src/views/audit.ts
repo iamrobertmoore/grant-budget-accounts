@@ -1,7 +1,7 @@
 import type { GrantEvent } from "grant-budget-accounts-off-chain/browser";
 
 import { explorer } from "../chain";
-import { type GrantState, loadGrant, published, publishedTeamKey } from "../data";
+import { capScripts, type GrantState, loadGrant, published, publishedTeamKey, triedOf } from "../data";
 import { append, clear, h } from "../dom";
 import { ada, day, duration, short } from "../format";
 import { status, verdictPanel } from "../status";
@@ -16,6 +16,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const SCRIPT_RIM: Record<string, string> = {
   lovelace_spending_limit: "per-payment cap",
   lovelace_spending_period_limit: "weekly cap",
+  asset_spending_limit: "per-payment cap",
+  asset_spending_period_limit: "weekly cap",
   full_recipient_allow_list: "payee list",
   grant_guard: "grant guard",
   tranche_floor: "milestone lock",
@@ -34,7 +36,7 @@ export function payeeName(s: GrantState, address: string): string {
 const when = (t: number) =>
   new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; cap?: bigint; attempts?: bigint[]; locked?: bigint } = {}) {
+function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; cap?: bigint; attempts?: bigint[]; locked?: bigint; fmt?: (n: bigint) => string } = {}) {
   const pct = (v: bigint) => (max > 0n ? Math.min(100, Number((v * 10000n) / max) / 100) : 0);
   const full = opts.cap !== undefined && value >= opts.cap;
   return h(
@@ -52,7 +54,7 @@ function scale(value: bigint, max: bigint, opts: { ink?: "allowed" | "funder"; c
     opts.locked ? h("div", { class: "tick cap", style: `left:${pct(opts.locked)}%` }) : null,
     [1, 2, 3].map((q) => h("div", { class: "tick", style: `left:${q * 25}%` })),
     opts.cap !== undefined ? h("div", { class: "tick cap", style: `left:${pct(opts.cap)}%` }) : null,
-    (opts.attempts ?? []).map((a) => h("div", { class: "attempt", style: `left:${pct(a)}%`, title: `Refused: ${ada(a)}` })),
+    (opts.attempts ?? []).map((a) => h("div", { class: "attempt", style: `left:${pct(a)}%`, title: `Refused: ${(opts.fmt ?? ada)(a)}` })),
   );
 }
 
@@ -62,7 +64,8 @@ function meters(s: GrantState) {
   const perCap = BigInt(r.perPaymentCap);
   const weekSpent = s.period.current ? s.period.spent : 0n;
   const weekAttempts = s.refusals.filter((x) => x.reached).map((x) => BigInt(x.reached!));
-  const payAttempts = s.refusals.filter((x) => x.script === "lovelace_spending_limit" && x.lovelace).map((x) => BigInt(x.lovelace!));
+  const capScript = capScripts(s.budget).perPayment;
+  const payAttempts = s.refusals.filter((x) => x.script === capScript && triedOf(x) !== undefined).map((x) => triedOf(x)!);
   const weekMax = weekAttempts.some((a) => a > periodCap) ? periodCap + periodCap / 4n : periodCap;
   const periodLabel = duration(r.periodMs) === "7 days" ? "This week" : `This period (${duration(r.periodMs)})`;
   return h(
@@ -75,14 +78,14 @@ function meters(s: GrantState) {
         "div",
         { class: "meter-top" },
         h("span", { class: "meter-label" }, s.open ? "Left in the grant" : "Closed: refunded to the funder"),
-        h("span", { class: "meter-figure" }, ada(s.balance), h("small", {}, `of ${ada(s.funded)} funded`)),
+        h("span", { class: "meter-figure" }, s.fmt(s.balance), h("small", {}, `of ${s.fmt(s.funded)} funded`)),
       ),
       scale(s.balance, s.funded > 0n ? s.funded : 1n, { ink: "funder", ...(s.open && s.tranches?.locked ? { locked: s.tranches.locked } : {}) }),
-      h("p", { class: "meter-note" }, `${ada(s.paid)} paid out in ${plural(s.events.filter((e) => e.kind === "paid").length, "payment")}.`),
+      h("p", { class: "meter-note" }, `${s.fmt(s.paid)} paid out in ${plural(s.events.filter((e) => e.kind === "paid").length, "payment")}.`),
       s.open && s.tranches?.locked
         ? h("p", { class: "meter-note" },
-            h("strong", {}, `${ada(s.tranches.locked)} locked`), ` until the funder releases the next milestone. ${ada(s.balance > s.tranches.locked ? s.balance - s.tranches.locked : 0n)} can be spent now.`,
-            s.tranches.pending ? ` A release down to ${ada(s.tranches.pending.locked)} is announced for ${when(s.tranches.pending.applyAfter)}.` : "")
+            h("strong", {}, `${s.fmt(s.tranches.locked)} locked`), ` until the funder releases the next milestone. ${s.fmt(s.balance > s.tranches.locked ? s.balance - s.tranches.locked : 0n)} can be spent now.`,
+            s.tranches.pending ? ` A release down to ${s.fmt(s.tranches.pending.locked)} is announced for ${when(s.tranches.pending.applyAfter)}.` : "")
         : null,
     ),
     h(
@@ -92,14 +95,14 @@ function meters(s: GrantState) {
         "div",
         { class: "meter-top" },
         h("span", { class: "meter-label" }, periodLabel),
-        h("span", { class: "meter-figure" }, ada(weekSpent), h("small", {}, `of ${ada(periodCap)} allowed`)),
+        h("span", { class: "meter-figure" }, s.fmt(weekSpent), h("small", {}, `of ${s.fmt(periodCap)} allowed`)),
       ),
-      scale(weekSpent, weekMax, { cap: periodCap, attempts: weekAttempts }),
+      scale(weekSpent, weekMax, { cap: periodCap, attempts: weekAttempts, fmt: s.fmt }),
       h(
         "p",
         { class: "meter-note" },
         s.period.current
-          ? `${ada(periodCap - weekSpent)} can still go out before ${new Date(s.period.end).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`
+          ? `${s.fmt(periodCap - weekSpent)} can still go out before ${new Date(s.period.end).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`
           : `Nothing paid this period yet. The cap resets every ${duration(r.periodMs)}.`,
       ),
     ),
@@ -110,9 +113,9 @@ function meters(s: GrantState) {
         "div",
         { class: "meter-top" },
         h("span", { class: "meter-label" }, "One payment"),
-        h("span", { class: "meter-figure" }, "under ", ada(perCap), h("small", {}, `largest so far ${ada(s.largestPaid)}`)),
+        h("span", { class: "meter-figure" }, "under ", s.fmt(perCap), h("small", {}, `largest so far ${s.fmt(s.largestPaid)}`)),
       ),
-      scale(s.largestPaid, perCap + perCap / 2n, { cap: perCap, attempts: payAttempts }),
+      scale(s.largestPaid, perCap + perCap / 2n, { cap: perCap, attempts: payAttempts, fmt: s.fmt }),
       h("p", { class: "meter-note" }, "Any single payment of the cap or more is refused, whoever signs it.", payAttempts.length || weekAttempts.length ? " Red marks are refused attempts." : ""),
     ),
   );
@@ -144,9 +147,9 @@ function rules(s: GrantState) {
       s.tranches
         ? h("div", {}, h("dt", {}, "Locked for milestones"),
             h("dd", {}, s.tranches.locked
-              ? `${ada(s.tranches.locked)} stays in the account until the funder releases it. tranche_floor refuses any payment that would dip into it.`
+              ? `${s.fmt(s.tranches.locked)} stays in the account until the funder releases it. tranche_floor refuses any payment that would dip into it.`
               : "Everything is released."),
-            s.tranches.pending ? h("dd", { class: "pending" }, `Release announced: down to ${ada(s.tranches.pending.locked)} from ${when(s.tranches.pending.applyAfter)}`) : null)
+            s.tranches.pending ? h("dd", { class: "pending" }, `Release announced: down to ${s.fmt(s.tranches.pending.locked)} from ${when(s.tranches.pending.applyAfter)}`) : null)
         : null,
       d.funderMultisig
         ? h("div", {}, h("dt", {}, "The funder"),
@@ -156,12 +159,17 @@ function rules(s: GrantState) {
       h("div", {}, h("dt", {}, "Changing the team"), h("dd", {}, `Only the funder can, and only ${duration(d.applyDelay)} after announcing it on chain.`)),
       h("div", {}, h("dt", {}, "Closing"), h("dd", {}, `Only the funder, after ${duration(d.applyDelay)} of notice in which the team keeps paying. Everything left goes back to `,
         h("a", { class: "addr", href: explorer.address(d.refundAddress), target: "_blank", rel: "noopener" }, short(d.refundAddress, 12, 8)), ".")),
-      h("div", {}, h("dt", {}, "Protocol fee"), h("dd", {}, `${ada(s.fee.flat)} to open, plus ${s.fee.bps / 100}% of money paid in.`)),
+      h("div", {}, h("dt", {}, "Protocol fee"), h("dd", {}, `${ada(s.fee.flat)} to open, plus ${s.fee.bps / 100}% of money paid in${s.budget ? `, the ${s.budget.ticker} part paid in ${s.budget.ticker}` : ""}.`)),
     ),
   );
 }
 
 type Entry = { ink: "allowed" | "refused" | "funder"; word: string; rim: string; what: Node | string; detail?: string; mono?: boolean; amount?: bigint; struck?: boolean; ramp?: { value: bigint; cap: bigint; label: string }; tx: string; time: number };
+
+/** A fee as paid: lovelace, plus the stablecoin part for a stablecoin grant. */
+function feeDetail(s: GrantState, fee: bigint, assetFee: bigint): string {
+  return `Protocol fee ${ada(fee)}${s.budget && assetFee > 0n ? ` and ${s.fmt(assetFee)}` : ""}`;
+}
 
 function entries(s: GrantState): Entry[] {
   const perCap = BigInt(s.grant.deployment.rules.perPaymentCap);
@@ -171,20 +179,20 @@ function entries(s: GrantState): Entry[] {
     const byFunder = s.grant.deployment.funderMultisig ? "by the committee" : "by the funder";
     switch (e.kind) {
       case "opened":
-        return { ink: "funder", word: "Opened", rim: byFunder, what: "Grant opened and funded", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Opened", rim: byFunder, what: "Grant opened and funded", detail: feeDetail(s, e.fee, e.assetFee), amount: e.amount, tx: e.tx, time: e.time };
       case "topped-up":
-        return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: `Protocol fee ${ada(e.fee)}`, amount: e.lovelace, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Received", rim: "deposit gate", what: "Topped up", detail: feeDetail(s, e.fee, e.assetFee), amount: e.amount, tx: e.tx, time: e.time };
       case "paid": {
         const who = payeeName(s, e.to);
-        return { ink: "allowed", word: "Paid", rim: `${s.grant.scripts.spenders.length} rules passed`, what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.lovelace, ramp: { value: e.lovelace, cap: perCap, label: `${ada(e.lovelace)} against the ${ada(perCap)} payment cap` }, tx: e.tx, time: e.time };
+        return { ink: "allowed", word: "Paid", rim: `${s.grant.scripts.spenders.length} rules passed`, what: who ? `Paid to ${who}` : "Paid", detail: short(e.to, 14, 8), amount: e.amount, ramp: { value: e.amount, cap: perCap, label: `${s.fmt(e.amount)} against the ${s.fmt(perCap)} payment cap` }, tx: e.tx, time: e.time };
       }
       case "refused": {
         const r = refusal.get(e.tx);
-        const tried = r?.lovelace ? BigInt(r.lovelace) : undefined;
+        const tried = r ? triedOf(r) : undefined;
         const ramp = r?.reached
-          ? { value: BigInt(r.reached), cap: periodCap, label: `The week would have reached ${ada(BigInt(r.reached))} of ${ada(periodCap)}` }
-          : tried !== undefined && r?.script === "lovelace_spending_limit"
-            ? { value: tried, cap: perCap, label: `${ada(tried)} against the ${ada(perCap)} payment cap` }
+          ? { value: BigInt(r.reached), cap: periodCap, label: `The week would have reached ${s.fmt(BigInt(r.reached))} of ${s.fmt(periodCap)}` }
+          : tried !== undefined && r?.script === capScripts(s.budget).perPayment
+            ? { value: tried, cap: perCap, label: `${s.fmt(tried)} against the ${s.fmt(perCap)} payment cap` }
             : undefined;
         return { ink: "refused", word: "Refused", rim: r ? (SCRIPT_RIM[r.script] ?? r.script) : "the rules", what: r?.attempt ? `Tried: ${r.attempt}` : "A transaction the rules refused", detail: r?.script, mono: true, amount: tried, struck: true, ramp, tx: e.tx, time: e.time };
       }
@@ -197,9 +205,9 @@ function entries(s: GrantState): Entry[] {
       case "notice-ended":
         return { ink: "funder", word: "Frozen", rim: "notice over", what: "Notice ran out", detail: "The team can no longer pay; the funder may close", tx: e.tx, time: e.time };
       case "release-proposed":
-        return { ink: "funder", word: "Notice", rim: "milestone", what: "Funder announced a tranche release", detail: `${ada(e.releasing)} becomes spendable after the delay`, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Notice", rim: "milestone", what: "Funder announced a tranche release", detail: `${s.fmt(e.releasing)} becomes spendable after the delay`, tx: e.tx, time: e.time };
       case "released":
-        return { ink: "funder", word: "Released", rim: "milestone", what: "Tranche released", detail: e.locked > 0n ? `${ada(e.locked)} still locked` : "Nothing left locked", amount: e.released, tx: e.tx, time: e.time };
+        return { ink: "funder", word: "Released", rim: "milestone", what: "Tranche released", detail: e.locked > 0n ? `${s.fmt(e.locked)} still locked` : "Nothing left locked", amount: e.released, tx: e.tx, time: e.time };
       case "closed":
         return { ink: "funder", word: "Closed", rim: byFunder, what: "Closed, remainder refunded", detail: short(e.to, 14, 8), amount: e.refunded, tx: e.tx, time: e.time };
     }
@@ -216,7 +224,7 @@ function threatModel(s: GrantState) {
     h("div", { class: "two" },
       h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Can"),
         h("ul", { class: "plain" },
-          li("Pay inside the rules:", `under ${ada(BigInt(r.perPaymentCap))} a payment, ${ada(BigInt(r.periodCap))} a week, to the two listed payees. One payee is the key's own address, so up to ${ada(BigInt(r.periodCap))} a week can be taken this way. That is the rule working, and it shows as Paid.`),
+          li("Pay inside the rules:", `under ${s.fmt(BigInt(r.perPaymentCap))} a payment, ${s.fmt(BigInt(r.periodCap))} a week, to the two listed payees. One payee is the key's own address, so up to ${s.fmt(BigInt(r.periodCap))} a week can be taken this way. That is the rule working, and it shows as Paid.`),
           li("Spend the key's own ADA,", "which pays fees and collateral. If someone drains it, the attack buttons stop until it is topped up; the grant is untouched."))),
       h("div", {}, h("h3", { style: "margin-bottom:8px" }, "Cannot"),
         h("ul", { class: "plain" },
@@ -227,7 +235,7 @@ function threatModel(s: GrantState) {
           li("Redirect the refund.", "grant_guard sends everything left to the funder's address at close.")))),
     h("h3", { style: "margin:20px 0 8px" }, "Honest limits"),
     h("ul", { class: "plain" },
-      li("Weeks are fixed windows.", `Up to ${ada(2n * BigInt(r.periodCap))} can move in a short time across the boundary between two weeks.`),
+      li("Weeks are fixed windows.", `Up to ${s.fmt(2n * BigInt(r.periodCap))} can move in a short time across the boundary between two weeks.`),
       li("The funder can always close", "after notice, and take back what is left. That is the point of a grant the funder controls."),
       li("Unaudited.", "This runs on the preprod test network with test ADA. The contracts library it builds on is pre-release.")),
   );
@@ -260,7 +268,7 @@ function ledger(s: GrantState) {
             h("td", { class: "what" }, h("strong", {}, r.what), r.detail ? h("span", { class: `muted small${r.mono ? " mono" : ""}` }, r.detail) : null),
             h("td", { class: "num" },
               r.amount !== undefined
-                ? h("span", { class: r.struck ? "struck" : "", style: "font-weight:600" }, ada(r.amount))
+                ? h("span", { class: r.struck ? "struck" : "", style: "font-weight:600" }, s.fmt(r.amount))
                 : h("span", { class: "muted" }, "nothing moved"),
               r.struck && r.amount !== undefined ? h("span", { class: "visually-hidden" }, " (refused, nothing moved)") : null,
               r.ramp ? ramp(r.ramp) : null),
@@ -295,9 +303,10 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
   const lastRefusal = [...s.events].reverse().find((e) => e.kind === "refused");
   const lastNamed = lastRefusal ? s.refusals.find((r) => r.tx === lastRefusal.tx) : undefined;
   const limits = s.grant.deployment.rules;
+  const caps = capScripts(s.budget);
   const RULE: Record<string, string> = {
-    lovelace_spending_limit: `Under ${ada(BigInt(limits.perPaymentCap))} a payment`,
-    lovelace_spending_period_limit: `${ada(BigInt(limits.periodCap))} a week`,
+    [caps.perPayment]: `Under ${s.fmt(BigInt(limits.perPaymentCap))} a payment`,
+    [caps.perPeriod]: `${s.fmt(BigInt(limits.periodCap))} a week`,
     full_recipient_allow_list: "Listed payees only",
     tranche_floor: "Locked milestone tranche",
   };
@@ -309,7 +318,7 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
         when: new Date(lastRefusal.time * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
         txHref: explorer.tx(lastRefusal.tx),
         txLabel: short(lastRefusal.tx, 10, 6),
-        held: ada(s.balance),
+        held: s.fmt(s.balance),
         land: true,
       })
     : null;
@@ -318,7 +327,7 @@ export async function auditView(root: HTMLElement, mintTx: string): Promise<void
   const engine = packets.length
     ? engineConsole({
         title: "Replaying this grant's transactions",
-        balance: ada(s.balance),
+        balance: s.fmt(s.balance),
         gates,
         packets,
         label: `An animation replaying this grant's ${plural(paidCount, "payment")} and ${plural(refusedShown, "refused attempt")}: each payment passes every rule, each refused attempt stops at the script that refused it.`,

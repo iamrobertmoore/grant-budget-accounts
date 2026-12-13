@@ -3,7 +3,7 @@ import { type BuiltTx, keyHashOf } from "grant-budget-accounts-off-chain/browser
 import { confirmed, explorer, provider } from "../chain";
 import { type GrantState, grantFor, loadGrant } from "../data";
 import { append, clear, h } from "../dom";
-import { ada, duration, short, toLovelace } from "../format";
+import { duration, short, tickerOf, toUnits } from "../format";
 import { status } from "../status";
 import { connected } from "../wallet";
 
@@ -50,7 +50,7 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
   const me = connected();
   const head = h("header", { class: "grant-head" },
     h("h1", {}, "Manage the grant"),
-    h("div", { class: "meta" }, h("a", { href: `#/g/${mintTx}` }, "Back to the ledger"), h("span", {}, `${ada(s.balance)} held`)));
+    h("div", { class: "meta" }, h("a", { href: `#/g/${mintTx}` }, "Back to the ledger"), h("span", {}, `${s.fmt(s.balance)} held`)));
   const committee = s.grant.deployment.funderMultisig;
   if (committee) {
     clear(root).append(head, h("div", { class: "notice" },
@@ -72,15 +72,17 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
     ev.preventDefault();
     busy(topBtn, true);
     try {
-      const lovelace = toLovelace(topAmount.value);
-      await send(topOut, "Received", "deposit gate", () => grant.fund(funder, lovelace));
+      const value = toUnits(topAmount.value, s.budget);
+      await send(topOut, "Received", "deposit gate", () => grant.fund(funder, value));
     } catch (e) {
       clear(topOut).append(h("div", { class: "notice error" }, String((e as Error).message)));
     }
     busy(topBtn, false);
   } },
-    h("label", { class: "field", for: "top" }, "Add to the grant", h("div", { class: "input-unit" }, topAmount, h("span", {}, "ADA")),
-      h("span", { class: "hint" }, `The protocol takes ${s.fee.bps / 100}% of what you add, at least 1 ADA.`)),
+    h("label", { class: "field", for: "top" }, "Add to the grant", h("div", { class: "input-unit" }, topAmount, h("span", {}, tickerOf(s.budget))),
+      h("span", { class: "hint" }, s.budget
+        ? `The protocol takes ${s.fee.bps / 100}% of what you add, in ${s.budget.ticker}, with 1.5 ADA riding along on the fee output.`
+        : `The protocol takes ${s.fee.bps / 100}% of what you add, at least 1 ADA.`)),
     h("div", { class: "row" }, topBtn), topOut);
 
   // Team change
@@ -132,14 +134,14 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
     if (s.tranches.pending) {
       const p = s.tranches.pending;
       const ready = now >= p.applyAfter;
-      const applyBtn = h("button", { class: "btn", type: "button", disabled: !ready }, `Release ${ada(s.tranches.locked - p.locked)}`);
+      const applyBtn = h("button", { class: "btn", type: "button", disabled: !ready }, `Release ${s.fmt(s.tranches.locked - p.locked)}`);
       applyBtn.addEventListener("click", async () => {
         busy(applyBtn, true);
         await send(relOut, "Released", "milestone", () => grant.applyRelease(funder));
         busy(applyBtn, false);
       });
       relBody = h("div", { class: "form" },
-        h("p", { class: "pending" }, `Announced: ${ada(p.locked)} stays locked, ${ada(s.tranches.locked - p.locked)} becomes spendable.`),
+        h("p", { class: "pending" }, `Announced: ${s.fmt(p.locked)} stays locked, ${s.fmt(s.tranches.locked - p.locked)} becomes spendable.`),
         h("p", { class: "muted small" }, ready ? "The delay has passed: you can apply it now." : `It can apply from ${new Date(p.applyAfter).toLocaleString("en-GB")}.`),
         h("div", { class: "row" }, applyBtn), relOut);
     } else {
@@ -149,16 +151,16 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
         ev.preventDefault();
         busy(relBtn, true);
         try {
-          const keep = toLovelace(next.value || "0");
-          if (keep < 0n || keep >= s.tranches!.locked) throw new Error(`Keep less than the ${ada(s.tranches!.locked)} locked now.`);
+          const keep = toUnits(next.value || "0", s.budget);
+          if (keep < 0n || keep >= s.tranches!.locked) throw new Error(`Keep less than the ${s.fmt(s.tranches!.locked)} locked now.`);
           await send(relOut, "Notice", "milestone", async () => (await grant.proposeRelease(funder, keep)).built);
         } catch (e) {
           clear(relOut).append(h("div", { class: "notice error" }, String((e as Error).message)));
         }
         busy(relBtn, false);
       } },
-        h("p", { class: "muted small" }, s.tranches.locked ? `${ada(s.tranches.locked)} is locked now.` : "Everything is released."),
-        h("label", { class: "field", for: "keep" }, "Keep locked after this milestone", h("div", { class: "input-unit" }, next, h("span", {}, "ADA")),
+        h("p", { class: "muted small" }, s.tranches.locked ? `${s.fmt(s.tranches.locked)} is locked now.` : "Everything is released."),
+        h("label", { class: "field", for: "keep" }, "Keep locked after this milestone", h("div", { class: "input-unit" }, next, h("span", {}, tickerOf(s.budget))),
           h("span", { class: "hint" }, `The rest becomes spendable ${duration(grant.deployment.applyDelay)} after you announce it. 0 releases everything.`)),
         h("div", { class: "row" }, relBtn), relOut);
     }
@@ -172,9 +174,9 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
   const noticePending = s.pending?.members.length === 0;
   let closeBody: HTMLElement;
   if (frozen) {
-    const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${ada(s.balance)}`);
+    const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${s.fmt(s.balance)}`);
     closeBtn.addEventListener("click", async () => {
-      if (!confirm(`Close this grant? ${ada(s.balance)} goes back to ${short(grant.deployment.refundAddress, 12, 8)}. This cannot be undone.`)) return;
+      if (!confirm(`Close this grant? ${s.fmt(s.balance)} goes back to ${short(grant.deployment.refundAddress, 12, 8)}. This cannot be undone.`)) return;
       busy(closeBtn, true);
       const tx = await send(closeOut, "Closed", "by the funder", () => grant.close(funder));
       busy(closeBtn, false);

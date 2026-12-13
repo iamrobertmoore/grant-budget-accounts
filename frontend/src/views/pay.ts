@@ -6,13 +6,14 @@ import {
   keyHashOf,
   markInvalid,
   MeshWallet,
+  PAYOUT_LOVELACE,
   refusalEvaluator,
 } from "grant-budget-accounts-off-chain/browser";
 
 import { confirmed, explorer, networkInput, provider } from "../chain";
-import { type GrantState, loadGrant, publishedTeamKey, rememberRefusal } from "../data";
+import { capScripts, type GrantState, loadGrant, publishedTeamKey, rememberRefusal } from "../data";
 import { clear, h } from "../dom";
-import { ada, ADA, short, toLovelace } from "../format";
+import { ada, oneOf, short, tickerOf, toUnits } from "../format";
 import { status, verdictPanel } from "../status";
 import { engineConsole } from "../engine";
 import { gatesFor, replayFor } from "./replay";
@@ -92,6 +93,11 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
   const perCap = BigInt(r.perPaymentCap);
   const periodCap = BigInt(r.periodCap);
   const weekLeft = () => periodCap - (s.period.current ? s.period.spent : 0n);
+  // Everything here is in the grant's unit: ADA, or its stablecoin.
+  const amt = (n: bigint) => s.fmt(n);
+  const ONE = oneOf(s.budget);
+  const ticker = tickerOf(s.budget);
+  const caps = capScripts(s.budget);
 
   const budget = h("div", { class: "budget" });
   const gates = gatesFor(s);
@@ -99,9 +105,9 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
   const gateOf = new Map(gates.map((g, i) => [g.script, i]));
   const engine = engineConsole({
     title: "Your attempts go through the same scripts",
-    balance: ada(s.balance),
+    balance: amt(s.balance),
     gates,
-    packets: replay.length ? replay : [{ amount: ada(perCap / 2n), refusedAt: null }],
+    packets: replay.length ? replay : [{ amount: amt(perCap / 2n), refusedAt: null }],
     label: "An animation of this grant's rules: payments that pass every rule reach a payee; each attempt you send that breaks a rule stops at the script that refuses it.",
   });
   const drawBudget = () => {
@@ -111,11 +117,11 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
       h("div", { class: "meter" },
         h("div", { class: "meter-top" },
           h("span", { class: "meter-label" }, "This week"),
-          h("span", { class: "meter-figure" }, ada(spent), h("small", {}, `of ${ada(periodCap)}. ${ada(s.balance)} left in the grant`))),
+          h("span", { class: "meter-figure" }, amt(spent), h("small", {}, `of ${amt(periodCap)}. ${amt(s.balance)} left in the grant`))),
         h("div", { class: "scale" },
           h("div", { class: "track" }, h("div", { class: `fill${spent >= periodCap ? " full" : ""}`, style: `width:${pct}%` })),
           h("div", { class: "tick cap", style: "left:100%" })),
-        h("p", { class: "meter-note" }, `One payment must stay under ${ada(perCap)}. ${ada(weekLeft())} can still go out this week.`)),
+        h("p", { class: "meter-note" }, `One payment must stay under ${amt(perCap)}. ${amt(weekLeft())} can still go out this week.`)),
     );
   };
   drawBudget();
@@ -149,7 +155,7 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
     ev.preventDefault();
     let lovelace: bigint;
     try {
-      lovelace = toLovelace(amount.value);
+      lovelace = toUnits(amount.value, s.budget);
     } catch (e) {
       clear(payOut).append(h("div", { class: "notice error" }, String((e as Error).message)));
       return;
@@ -158,7 +164,7 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
     payBtn.setAttribute("aria-busy", "true");
     clear(payOut).append(h("span", { class: "muted" }, "Checking the rules and building…"));
     try {
-      const built = await s.grant.pay({ member: excluding(sign.wallet as never, spentCollateral, sign.fresh) as typeof sign.wallet, signers: [sign.keyHash], payee: payeeSel.value, lovelace });
+      const built = await s.grant.pay({ member: excluding(sign.wallet as never, spentCollateral, sign.fresh) as typeof sign.wallet, signers: [sign.keyHash], payee: payeeSel.value, amount: lovelace });
       clear(payOut).append(h("span", { class: "muted" }, "Signing and submitting…"));
       await built.sign();
       const tx = await provider.submitTx(built.signedTx!);
@@ -166,9 +172,9 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
       await confirmed(tx);
       clear(payOut).append(
         status({ tone: "allowed", word: "Paid", note: "every rule passed", land: true }),
-        h("div", { class: "result-text" }, h("span", {}, `${ada(lovelace)} paid.`), h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, "View the transaction")),
+        h("div", { class: "result-text" }, h("span", {}, `${amt(lovelace)} paid.`), h("a", { href: explorer.tx(tx), target: "_blank", rel: "noopener" }, "View the transaction")),
       );
-      engine.fire?.({ amount: ada(lovelace), refusedAt: null });
+      engine.fire?.({ amount: amt(lovelace), refusedAt: null });
       await refresh();
     } catch (e) {
       const m = explain(e);
@@ -182,7 +188,8 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
     }
   } },
     h("label", { class: "field", for: "payee" }, "Pay to", payeeSel, h("span", { class: "hint" }, "Only addresses on the grant's payee list are offered.")),
-    h("label", { class: "field", for: "amount" }, "Amount", h("div", { class: "input-unit" }, amount, h("span", {}, "ADA"))),
+    h("label", { class: "field", for: "amount" }, "Amount", h("div", { class: "input-unit" }, amount, h("span", {}, ticker)),
+      s.budget ? h("span", { class: "hint" }, `Each payment also carries ${ada(PAYOUT_LOVELACE)} from the account: an output holding ${ticker} must hold some ADA too.`) : null),
     h("div", { class: "row" }, payBtn, h("span", { class: "muted small" }, `Signed by ${sign.label}`)),
     payOut,
   );
@@ -193,33 +200,33 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
   const attempts: Attempt[] = [
     {
       title: "Take more than one payment allows",
-      body: `Pay ${ada(perCap + 5n * ADA)} to a listed payee. The cap is ${ada(perCap)}.`,
-      script: "lovelace_spending_limit",
-      attempt: () => `${ada(perCap + 5n * ADA)} in one payment (cap ${ada(perCap)})`,
+      body: `Pay ${amt(perCap + 5n * ONE)} to a listed payee. The cap is ${amt(perCap)}.`,
+      script: caps.perPayment,
+      attempt: () => `${amt(perCap + 5n * ONE)} in one payment (cap ${amt(perCap)})`,
       payee: payees[0]!,
-      lovelace: () => perCap + 5n * ADA,
+      lovelace: () => perCap + 5n * ONE,
       ready: () => null,
     },
     {
       title: "Send it somewhere else",
-      body: `Pay 5 ADA to ${short(outsider, 10, 6)}, an address not on the payee list.`,
+      body: `Pay ${amt(5n * ONE)} to ${short(outsider, 10, 6)}, an address not on the payee list.`,
       script: "full_recipient_allow_list",
-      attempt: () => "5 ADA to an address not on the payee list",
+      attempt: () => `${amt(5n * ONE)} to an address not on the payee list`,
       payee: outsider,
-      lovelace: () => 5n * ADA,
+      lovelace: () => 5n * ONE,
       ready: () => null,
     },
     {
       title: "Go past this week's cap",
-      body: "Pay 5 ADA more than the week has left, in a payment the per-payment cap allows.",
-      script: "lovelace_spending_period_limit",
-      attempt: () => `${ada(weekLeft() + 5n * ADA)} with ${ada(weekLeft())} left this week`,
+      body: `Pay ${amt(5n * ONE)} more than the week has left, in a payment the per-payment cap allows.`,
+      script: caps.perPeriod,
+      attempt: () => `${amt(weekLeft() + 5n * ONE)} with ${amt(weekLeft())} left this week`,
       payee: payees[0]!,
-      lovelace: () => weekLeft() + 5n * ADA,
+      lovelace: () => weekLeft() + 5n * ONE,
       ready: () =>
-        weekLeft() + 5n * ADA < perCap
+        weekLeft() + 5n * ONE < perCap
           ? null
-          : `The week has ${ada(weekLeft())} left, more than one payment may carry, so this attempt would also break the per-payment cap. Pay inside the rules first until less than ${ada(perCap - 5n * ADA)} is left.`,
+          : `The week has ${amt(weekLeft())} left, more than one payment may carry, so this attempt would also break the per-payment cap. Pay inside the rules first until less than ${amt(perCap - 5n * ONE)} is left.`,
     },
   ];
   let busy = false;
@@ -242,7 +249,7 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
         clear(result).append(h("span", { class: "muted small" }, "Building the transaction and running the scripts…"));
         const evaluator = refusalEvaluator(provider);
         const attacker = new Grant({ provider, network: networkInput, evaluator, deployment: s.grant.deployment });
-        const built: BuiltTx = await attacker.pay({ member: excluding(sign.wallet as never, spentCollateral, sign.fresh) as typeof sign.wallet, signers: [sign.keyHash], payee: a.payee, lovelace });
+        const built: BuiltTx = await attacker.pay({ member: excluding(sign.wallet as never, spentCollateral, sign.fresh) as typeof sign.wallet, signers: [sign.keyHash], payee: a.payee, amount: lovelace });
         if (!evaluator.last) {
           clear(result).append(h("p", { class: "small" }, "The rules would allow this one, so it was not sent."));
           return;
@@ -255,14 +262,14 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
           attempt: a.attempt(),
           script: a.script,
           tx,
-          lovelace: lovelace.toString(),
-          ...(a.script === "lovelace_spending_period_limit" ? { reached: (periodCap - weekLeft() + lovelace).toString() } : {}),
+          ...(s.budget ? { amount: lovelace.toString() } : { lovelace: lovelace.toString() }),
+          ...(a.script === caps.perPeriod ? { reached: (periodCap - weekLeft() + lovelace).toString() } : {}),
         });
         clear(result).append(h("span", { class: "muted small" }, "Submitted. Waiting for the chain to refuse it…"));
         await settle(sign.address, tx);
         const RULE: Record<string, string> = {
-          lovelace_spending_limit: `Under ${ada(perCap)} a payment`,
-          lovelace_spending_period_limit: `${ada(periodCap)} a week`,
+          [caps.perPayment]: `Under ${amt(perCap)} a payment`,
+          [caps.perPeriod]: `${amt(periodCap)} a week`,
           full_recipient_allow_list: "Listed payees only",
         };
         clear(result).append(verdictPanel({
@@ -272,11 +279,11 @@ export async function payView(root: HTMLElement, mintTx: string): Promise<void> 
           when: new Date().toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
           txHref: explorer.tx(tx),
           txLabel: short(tx, 10, 6),
-          held: ada(s.balance),
+          held: amt(s.balance),
           compact: true,
           land: true,
         }));
-        engine.fire?.({ amount: ada(lovelace), refusedAt: gateOf.get(a.script) ?? 0 });
+        engine.fire?.({ amount: amt(lovelace), refusedAt: gateOf.get(a.script) ?? 0 });
         await refresh();
       } catch (e) {
         clear(result).append(h("div", { class: "notice error" }, explain(e)));
