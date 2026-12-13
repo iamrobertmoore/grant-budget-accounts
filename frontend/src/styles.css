@@ -559,3 +559,6 @@ ul.plain li::before { content: ""; position: absolute; left: 0; top: 0.68em; wid
   .hero { flex-direction: column; align-items: stretch; padding-bottom: var(--s5); }
   .hero .current { position: relative; order: 2; top: 0; height: 240px; margin-top: var(--s5); }
 }
+
+.for-line { max-width: 62ch; font-size: clamp(1.05rem, 0.95rem + 0.4vw, 1.3rem); line-height: 1.5; color: var(--ink-2); margin: 0 0 var(--s6); text-wrap: pretty; }
+.for-line strong { color: var(--ink); font-weight: 600; }
