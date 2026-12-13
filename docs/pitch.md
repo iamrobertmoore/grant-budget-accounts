@@ -23,7 +23,7 @@ Sources: docs.projectcatalyst.io, Fund 14 parameters; Cardano Forum, Fund 14 res
 ## 3. The funder pays, on chain. First customer to win: Intersect's community hubs.
 *Who pays*
 
-- **Intersect's community hubs** ₳1.3M in the 2025 budget kept 46 local hubs going for four months each. The committee's own minutes (31 Mar 2026) note a lack of granular spending data. A few local payees, small weekly amounts, one audit link per hub. **The first customer I'm going after.**
+- **Intersect's community hubs** ₳1.3M in the 2025 budget kept 46 local hubs going. The committee's minutes (31 Mar 2026) note “a lack of granular data on spending.” Each hub's audit page is that data, and the caps act before money moves. **The first customer I'm going after.**
 - **Committees and sub-granters** Anyone paying out treasury money in small pieces, asked in public where it went. One audit link per grant answers that. A grant owned by a 2-of-3 committee (mine, for the demo) runs on preprod.
 - **Teams that got a grant** A funded team paying contractors or a protocol paying contributors: a budget per payee instead of a signature per invoice, milestones held back until delivered.
 
@@ -48,7 +48,7 @@ One of the two listed payees is the key's own address, so anyone can move 40 ADA
 
 **1. The fee, live on preprod.** 2 ADA per grant plus 1% of what's paid in, sent to the operator in the same transaction. `grant_guard` refuses an opening that skips it, and all money in if the terms go above 5% or 10 ADA.
 
-**2. A funder plan, $149 a month.** Audit pages under the committee's name, spending reports, accounting exports. Billed like Squads' $49 plan: a spending limit on the funder's account.
+**2. A funder plan, $49 a month,** Squads' price for multisig teams on Solana: audit pages under the funder's name, reports, exports. Squads bills through a spending limit on the customer's account; a grant account is one.
 
 **3. Set-up for a programme.** A hub network: one account per hub, payees and caps from the funder's sheet, a report per round.
 
@@ -61,20 +61,22 @@ One of the two listed payees is the key's own address, so anyone can move 40 ADA
 
 Rates live in the contracts library's Settings. They're read only when money comes in, and the operator can't move, stop or claw back grant money. Source: docs.squads.so, pricing.
 
-## 7. Break-even: 20 committees on the plan and $2.4M of grants a year
+## 7. Break-even is $6M of grants a year. Four named programmes are $2.3M.
 *Unit economics*
 
-- **Funders already pay more** Intersect adds a 3% fee to the treasury withdrawals it administers from 2026. Large foundations spend a median 5.9% to 9% of what they give on administration. This is 1%.
-- **Fixed** One maintainer, which I put at $60k a year. A security audit before mainnet, which I estimate at $30k to $60k and would fund with a grant, not from fees.
-- **What has to be true** $2.4M is about 4% of the ₳457M of treasury withdrawals Cardano enacted in 2026 by 16 October. On the 1% fee alone it takes $6M, about a tenth.
+- **Funders already pay more** Intersect adds 3% to the treasury withdrawals it administers. Large private foundations spend 5.9% to 9% on administration.
+- **Fixed** One maintainer, $60k a year; sales and support are me. An audit, $30k to $60k, funded by a grant.
+- **Per hub** A ₳28k hub pays ₳285 ($36). Signing 40 invoices at 15 minutes and $50 an hour: $500 (my assumption).
 
-| A year | To the operator |
-|---|---|
-| $6M of grants, fee only | about $60k: break-even |
-| 20 committees on the plan, plus $2.4M of grants | $36k + $24k: break-even |
-| All 2026 treasury withdrawals (₳457M, $57M), fee only | about $570k |
+| Named programme (public budget) | A year | 1% fee |
+|---|---|---|
+| Intersect community hubs | ₳1.3M | ₳13k |
+| Intersect Open Source Committee (₳4.6M over 18 months) | ₳3.1M | ₳31k |
+| Cardano Builder DAO (2025) | ₳12M | ₳120k |
+| Cardano Foundation Catalyst pilot | ₳2M | ₳20k |
+| **All four: under half of break-even** | **₳18.4M, $2.3M** | **₳184k, $23k** |
 
-At ADA $0.125 (13 Dec 2026). Sources: Intersect administration fee framework; Chronicle of Philanthropy; CryptoSlate, 16 Oct 2026; Coinglass.
+At ADA $0.125 (13 Dec 2026). The rest has to come from funded teams, other committees and the plan. Sources: Intersect budget and committee pages; Cardano Cube; crypto.news; Intersect fee framework; Chronicle of Philanthropy; Coinglass.
 
 ## 8. Milestone escrow decides when money leaves. A grant account decides where it goes.
 *Why pay 1%*
@@ -89,7 +91,7 @@ At ADA $0.125 (13 Dec 2026). Sources: Intersect administration fee framework; Ch
 
 None of these checks the work. A listed contractor can be paid for nothing, up to the caps, so the funder picks payees with care. 1% of a 50,000 ADA grant is 500 ADA, about $63 today.
 
-## 9. Cardano's treasury already pays through smart contracts. Smaller funders can't.
+## 9. Cardano's treasury already pays through smart contracts. Smaller funders still don't.
 *Why now, why Cardano*
 
 - **The big treasury has it** Since 2025 Cardano's treasury pays vendors through audited smart contracts with milestones and a sweep back of unspent funds. That's for one treasury and its administrator.
@@ -107,7 +109,7 @@ Proven elsewhere: on Ethereum, DAOs give teams capped budgets through Safe's all
 
 No customers yet, and I haven't spoken to the committee. This is a hackathon build on preprod; the order above is the plan.
 
-## 11. Nobody can take more than the rules allow. Not the team, not me.
+## 11. Built so nobody can take more than the rules allow. Not the team, not me.
 *Built to be attacked*
 
 - **30** Attacks on the threat list, each with a test: overspending, unlisted payees, forged datums, skipped fees, fee above the cap, double satisfaction, wrong-asset refunds, early releases.
