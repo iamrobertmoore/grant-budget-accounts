@@ -839,8 +839,9 @@ export class Grant {
   /**
    * Build a deposit of `amount` (in the grant's unit) into the account, paid
    * by `wallet`, with the protocol fee on it. A stablecoin grant can take
-   * `lovelace` too, for its min-ADA. `fee` overrides the lovelace fee paid
-   * (the attack panel uses it to show the deposit gate refusing a short fee).
+   * `lovelace` too, for its min-ADA. `fee` overrides the fee: that much
+   * lovelace, no asset (the attack panel uses it to show the deposit gate
+   * refusing a short fee).
    */
   async fund(wallet: TxWallet, amount: bigint, opts: { fee?: bigint; lovelace?: bigint } = {}): Promise<BuiltTx> {
     const walletUtxo = await this.walletUtxo();
@@ -853,8 +854,9 @@ export class Grant {
     const { unit } = this.scripts;
     const asset = unit !== "lovelace";
     const lovelace = asset ? (opts.lovelace ?? 0n) : amount;
-    const owed = feeOutput(config, 0, lovelace, asset ? amount : 0n);
-    const fee = opts.fee ?? owed.fee;
+    // An overridden fee is paid as that much lovelace and nothing else.
+    const owed = opts.fee !== undefined ? { fee: opts.fee, assetFee: 0n } : feeOutput(config, 0, lovelace, asset ? amount : 0n);
+    const fee = owed.fee;
     const deposit: Asset[] = [
       ...(lovelace > 0n ? [{ unit: "lovelace", quantity: lovelace.toString() }] : []),
       ...(asset && amount > 0n ? [{ unit, quantity: amount.toString() }] : []),
