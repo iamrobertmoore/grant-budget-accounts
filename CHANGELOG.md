@@ -12,7 +12,7 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 - Stablecoin budgets: a grant's budget can be one named asset. Caps, milestone floor, fee and refund all count it. Two new spenders, `asset_spending_limit` and `asset_spending_period_limit`, mirror the library's lovelace caps in the asset. `tusd`, a test token on preprod, and a published stablecoin grant.
 - Grants opened before the fee cap keep working: the off-chain code re-derives their scripts from the earlier compiled code (`off-chain/src/legacy.ts`).
 - Notice to close: the funder empties the team through its Settings, which applies only after the grant's delay; the team keeps paying until then, and the guard refuses a close while the team still has members.
-- `tranche_floor`: milestone tranches, in ADA or the budget asset. Part of a grant stays locked until the funder releases it; a release is announced on chain and applies after the delay. Offered upstream as `lovelace_floor` (input-output-hk/contracts-library-aiken#4).
+- `tranche_floor`: milestone tranches, in ADA or the budget asset. Part of a grant stays locked until the funder releases it; a release is announced on chain and applies after the delay. Offered upstream as `lovelace_floor` (input-output-hk/contracts-library-aiken#4). The two asset caps are offered upstream in input-output-hk/contracts-library-aiken#5.
 - Committee funders: a native m-of-n multisig can own a grant, and any m of its keys act for the funder.
 - Each grant describes itself in its opening transaction's metadata (label 7182), so its history can be rebuilt from one transaction hash.
 
@@ -38,6 +38,6 @@ First release, built for the Cardano DevX hackathon (10 to 13 Dec 2026).
 
 ### Docs
 
-- README with the business case, a break-even in dollars, the threat list's summary and every preprod address and script hash; per-grant write-ups in `deployments/README.md`.
+- README with the business case (the first customer to win, three revenue lines, a break-even in dollars), the threat list's summary and every preprod address and script hash; per-grant write-ups in `deployments/README.md`.
 - SECURITY.md: 30 attacks, each with the script that stops it and its test, plus what the operator can and can't do and the honest limits.
 - Pitch deck in `docs/pitch.pdf`, with its text in `docs/pitch.md`, and a 2-minute demo video in `docs/demo-video.mp4`.

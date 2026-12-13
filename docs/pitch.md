@@ -20,12 +20,12 @@ Robert Moore · Cardano DevX hackathon, December 2026 · grant-accounts.vercel.a
 
 Sources: docs.projectcatalyst.io, Fund 14 parameters; Cardano Forum, Fund 14 results.
 
-## 3. The funder pays, on chain. The first buyer is a DAO grant committee.
+## 3. The funder pays, on chain. First customer to win: Intersect's community hubs.
 *Who pays*
 
-- **DAO grant committees** They hand out their own treasury in public and get asked in public where it went. One audit link per grant answers that. A grant owned by a 2-of-3 committee (mine, for the demo) runs on preprod. **The first buyer.**
-- **Teams that got a grant** A funded team paying contractors: each contractor sees a budget reserved for them, and the audit link replaces spend reports. Whether a Catalyst grant may pay a 1% fee is Catalyst's call, so teams come second.
-- **Protocol treasuries** Protocols paying contributors, who want a budget per team rather than a signature per invoice, and milestones held back until delivered.
+- **Intersect's community hubs** ₳1.3M in the 2025 budget kept 46 local hubs going for four months each. The committee's own minutes (31 Mar 2026) note a lack of granular spending data. A few local payees, small weekly amounts, one audit link per hub. **The first customer I'm going after.**
+- **Committees and sub-granters** Anyone paying out treasury money in small pieces, asked in public where it went. One audit link per grant answers that. A grant owned by a 2-of-3 committee (mine, for the demo) runs on preprod.
+- **Teams that got a grant** A funded team paying contractors or a protocol paying contributors: a budget per payee instead of a signature per invoice, milestones held back until delivered.
 
 All three are funders too small for bespoke treasury contracts and too careful for a plain wallet. The team spending from the account never pays.
 
@@ -43,14 +43,14 @@ Anyone can sign as the team. The page's three attack buttons each build a real t
 
 One of the two listed payees is the key's own address, so anyone can move 40 ADA a week to themselves. That's the rules working. Taking more is the challenge.
 
-## 6. 2 ADA per grant plus 1% of every ADA paid in, taken on chain
+## 6. Three ways to earn. The first is on chain today.
 *How it earns*
 
-The fee goes to the operator **in the same transaction** that funds or tops up the grant. On this deployment my validator, `grant_guard`, refuses an opening or a top-up that skips or underpays it, and refuses all money in if the rate is ever set above 5%. There's no invoice to chase, and the rate can't rise past 5%.
+**1. The fee, live on preprod.** 2 ADA per grant plus 1% of what's paid in, sent to the operator in the same transaction. `grant_guard` refuses an opening that skips it, and all money in if the terms go above 5% or 10 ADA.
 
-The code is open. What a funder pays for is the hosted app and audit pages, a maintained deployment and, before mainnet, an audit.
+**2. A funder plan, $149 a month.** Audit pages under the committee's name, spending reports, accounting exports. Billed like Squads' $49 plan: a spending limit on the funder's account.
 
-The live grant paid 7 ADA when it opened with 500.
+**3. Set-up for a programme.** A hub network: one account per hub, payees and caps from the funder's sheet, a report per round.
 
 | Funder | Paid in | Fee |
 |---|---|---|
@@ -59,22 +59,22 @@ The live grant paid 7 ADA when it opened with 500.
 | A committee grant | 50,000 ADA | 502 ADA |
 | A DAO committee, 40 grants a year | 400,000 ADA | 4,080 ADA |
 
-Rates live in the contracts library's Settings. They're read only when money comes in, and the operator can't move, stop or claw back grant money.
+Rates live in the contracts library's Settings. They're read only when money comes in, and the operator can't move, stop or claw back grant money. Source: docs.squads.so, pricing.
 
-## 7. Break-even is about $6M of grants a year
+## 7. Break-even: 20 committees on the plan and $2.4M of grants a year
 *Unit economics*
 
-- **Per grant** 2 ADA plus 1% of what goes in, paid in the grant's own asset: a stablecoin grant pays in dollars. Cost per grant is close to zero; the funder pays the network fees.
+- **Funders already pay more** Intersect adds a 3% fee to the treasury withdrawals it administers from 2026. Large foundations spend a median 5.9% to 9% of what they give on administration. This is 1%.
 - **Fixed** One maintainer, which I put at $60k a year. A security audit before mainnet, which I estimate at $30k to $60k and would fund with a grant, not from fees.
-- **What has to be true** $6M a year is about a fifth of what Cardano's treasury approved for 2025. Grants alone are a stretch; the same account runs payroll and vendor budgets too.
+- **What has to be true** $2.4M is about 4% of the ₳457M of treasury withdrawals Cardano enacted in 2026 by 16 October. On the 1% fee alone it takes $6M, about a tenth.
 
-| Grant volume a year | Fee to the operator |
+| A year | To the operator |
 |---|---|
-| $1M (ten committees, $100k each) | about $10k |
-| $6M | about $60k: one maintainer, break-even |
-| $33M (all of the 2025 treasury approvals, ₳264M) | about $330k |
+| $6M of grants, fee only | about $60k: break-even |
+| 20 committees on the plan, plus $2.4M of grants | $36k + $24k: break-even |
+| All 2026 treasury withdrawals (₳457M, $57M), fee only | about $570k |
 
-At ADA $0.125 (13 Dec 2026). Fund 14's challenge budgets, 18.6M ADA, are about $2.3M. Sources: Intersect via Bitcoinist, 19 Aug 2025; Coinglass.
+At ADA $0.125 (13 Dec 2026). Sources: Intersect administration fee framework; Chronicle of Philanthropy; CryptoSlate, 16 Oct 2026; Coinglass.
 
 ## 8. Milestone escrow decides when money leaves. A grant account decides where it goes.
 *Why pay 1%*
@@ -93,19 +93,19 @@ None of these checks the work. A listed contractor can be paid for nothing, up t
 *Why now, why Cardano*
 
 - **The big treasury has it** Since 2025 Cardano's treasury pays vendors through audited smart contracts with milestones and a sweep back of unspent funds. That's for one treasury and its administrator.
-- **Smaller funders don't** Catalyst pays by milestone, but each one lands in the team's wallet. DAO committees and funded teams send money to a wallet or sign each invoice. Catalyst's rules return undisbursed money when a project is stopped.
+- **Smaller funders don't** What a committee or a vendor pays out to its own payees isn't covered by those contracts. The 2027 budget, a proposed ₳520M limit, is open for vote until 9 January, and the treasury already pays in USDCx and USDM.
 - **The pieces just arrived** The contracts library's Smart wallet, spender scripts and Settings make a grant account under 300 lines of my own on-chain code, not a new wallet. The library is pre-release and, like my code, not yet audited.
 
-Proven elsewhere: on Ethereum, DAOs give teams capped budgets through Safe's allowance module and Zodiac Roles. This brings it to Cardano, with milestones and refunds. Sources: docs.intersectmbo.org, 2025 treasury withdrawal smart contracts; docs.projectcatalyst.io, policy on suspension and termination.
+Proven elsewhere: on Ethereum, DAOs give teams capped budgets through Safe's allowance module and Zodiac Roles. This brings it to Cardano, with milestones and refunds. Sources: docs.intersectmbo.org, 2025 treasury withdrawal smart contracts; Crypto Briefing, 11 Dec 2026; CryptoSlate, 17 Oct 2026.
 
 ## 10. Start where the community is already asking where the money went
 *Getting the first customers*
 
-- **DAO grant committees.** The audit page is the sales tool: their community sees every payment without asking. A committee can already own a grant as a multisig.
+- **Intersect's community hubs, then other committees.** The audit page is the sales tool: the community sees every hub's payments without asking, the receipts the committee says it lacks. A committee can already own a grant as a multisig.
 - **Funded teams paying contractors.** The team is the funder, so there's no procurement: one person opens a grant in three transactions and sends the contractor the audit link.
 - **Grant programmes, after an audit.** A mainnet pilot with one round, milestones on chain, and unspent money swept back at the end.
 
-No customers yet. This is a hackathon build on preprod; the order above is the plan.
+No customers yet, and I haven't spoken to the committee. This is a hackathon build on preprod; the order above is the plan.
 
 ## 11. Nobody can take more than the rules allow. Not the team, not me.
 *Built to be attacked*
@@ -122,7 +122,7 @@ SECURITY.md lists each attack, the script that stops it and its test, plus the h
 - **Smart wallet** The account. Three stock spender scripts check every payment: per-payment cap, weekly cap, payee list.
 - **Settings** The team, the locked amount and the fee terms. Changes are announced on chain and apply after a delay.
 - **`grant_guard`** Mine. Takes the fee under a hard 5% cap, refuses reconfiguration, and lets the funder close only by refunding everything.
-- **`tranche_floor`** Mine. Holds milestone money back. Offered to the library upstream as PR #4. Plus two stablecoin caps of mine.
+- **`tranche_floor`** Mine. Holds milestone money back. Offered to the library upstream as PR #4. Plus two stablecoin caps of mine, offered in issue #5.
 
 contracts-library v0.2.0 · Aiken · MeshJS · Yaci devnet · Koios · github.com/iamrobertmoore/grant-budget-accounts
 
@@ -138,7 +138,7 @@ contracts-library v0.2.0 · Aiken · MeshJS · Yaci devnet · Koios · github.co
 *Questions I expect*
 
 - **Why not fork it and set the fee to zero?** You can: the code is open. The fee buys the audited, maintained deployment and the hosted audit pages. At $100k a year of grants, 1% is $1k, and an audit of your own costs far more.
-- **Who asked for this?** Nobody yet: no customers and no letters of intent. That's why the ask is one pilot.
+- **Who asked for this?** Nobody directly, and there are no letters of intent. Intersect's community committee wrote in its own minutes that it lacks granular data on hub spending; that's the first conversation.
 - **What if the team and a contractor collude?** Inside the caps, nothing stops them, and I say so. The funder picks the payees, the weekly cap bounds the loss, milestones hold the rest back, and the funder can close with notice.
 - **Why not Intersect's open treasury contracts?** They're built for one treasury, an administrator and set-up per project. A small committee would need its own deployment and audit; here a grant is three transactions.
 - **Why not milestone escrow?** Escrow decides when money leaves; once a tranche is out, nothing limits where it goes. This account does both: `tranche_floor` is the milestone lock, inside the payee list and caps.
@@ -147,8 +147,8 @@ contracts-library v0.2.0 · Aiken · MeshJS · Yaci devnet · Koios · github.co
 *The ask*
 
 - **Funding for an audit.** It's the one big cost, and the step a funder will rightly ask for before mainnet.
-- **An introduction to one DAO grant committee or one funded team** for a mainnet pilot: one grant, real contractors, the audit page shared with their community.
-- **Review of `tranche_floor` upstream** (contracts-library-aiken PR #4), so other Smart wallet builders can lock milestone money too.
+- **An introduction to Intersect's Membership & Community Committee** for a mainnet pilot with a few hubs: real venues and caterers, each hub's audit page shared with the community.
+- **Review of my two upstream offers** (contracts-library-aiken #4 and #5), so other Smart wallet builders can lock milestone money and cap stablecoins too.
 
 Robert Moore, solo builder. Built in this hackathon on the contracts library, Aiken and MeshJS.
 
