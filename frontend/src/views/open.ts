@@ -24,6 +24,18 @@ const STABLE_FLOAT = 20n * ADA;
 const STEPS = ["Team, guard and seed", "Scripts published on chain", "Account minted and funded"];
 const TRANCHE_STEPS = ["Team, guard and seed", "Milestone lock set", "Scripts published on chain", "Account minted and funded"];
 
+/** Wait (up to about 3 minutes) until the wallet lists an output of `tx`. */
+async function walletSees(wallet: { getUtxos(): Promise<{ input: { txHash: string } }[]> }, tx: string): Promise<void> {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await wallet.getUtxos()).some((u) => u.input.txHash === tx)) return;
+    } catch {
+      // A wallet that can't list its UTxOs right now: try again.
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
 export function openView(root: HTMLElement): void {
   const me = connected();
   const protocol = protocolDeployment();
@@ -145,6 +157,9 @@ export function openView(root: HTMLElement): void {
           hashes.push(tx);
           drawSteps(hashes.length - 1, hashes);
           await confirmed(tx);
+          // The chain has it; wait for the wallet too, or it may offer a coin
+          // this transaction spent as the next one's collateral.
+          await walletSees(w.wallet, tx);
           drawSteps(hashes.length, hashes);
           return tx;
         },
