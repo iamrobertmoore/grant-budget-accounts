@@ -191,7 +191,9 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
     });
     closeBody = h("div", { class: "form" }, h("p", { class: "muted small" }, "The notice has run out and the team can no longer pay."), h("div", { class: "row" }, closeBtn), closeOut);
   } else if (noticePending) {
-    closeBody = h("p", { class: "muted small" }, `Notice given. Once the team change above applies, from ${new Date(s.pending!.applyAfter).toLocaleString("en-GB")}, you can close and take back what is left.`);
+    closeBody = h("p", { class: "muted small" }, now >= s.pending!.applyAfter
+      ? "The notice has run out. Press Apply the change under Notice to close above: that ends the team's spending, and then you can close and take back what is left."
+      : `Notice given. From ${new Date(s.pending!.applyAfter).toLocaleString("en-GB")}, press Apply the change under Notice to close above, then close and take back what is left.`);
   } else {
     const noticeBtn = h("button", { class: "btn secondary", type: "button", disabled: !!s.pending }, "Give notice to close");
     noticeBtn.addEventListener("click", async () => {
