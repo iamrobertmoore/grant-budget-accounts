@@ -61,7 +61,7 @@ One of the two listed payees is the key's own address, so anyone can move 40 ADA
 
 Rates live in the contracts library's Settings. They're read only when money comes in, and the operator can't move, stop or claw back grant money. Source: docs.squads.so, pricing.
 
-## 7. Break-even is $6M of grants a year. Four named programmes are $2.3M.
+## 7. Break-even is $60k a year. Four named programmes' fees cover $23k of it.
 *Unit economics*
 
 - **Funders already pay more** Intersect adds 3% to the treasury withdrawals it administers. Large private foundations spend 5.9% to 9% on administration.
@@ -74,9 +74,11 @@ Rates live in the contracts library's Settings. They're read only when money com
 | Intersect Open Source Committee (₳4.6M over 18 months) | ₳3.1M | ₳31k |
 | Cardano Builder DAO (2025) | ₳12M | ₳120k |
 | Cardano Foundation Catalyst pilot | ₳2M | ₳20k |
-| **All four: under half of break-even** | **₳18.4M, $2.3M** | **₳184k, $23k** |
+| **All four ($6M of grants a year would break even on the fee alone)** | **₳18.4M, $2.3M** | **₳184k, $23k** |
 
-At ADA $0.125 (13 Dec 2026). The rest has to come from funded teams, other committees and the plan. Sources: Intersect budget and committee pages; Cardano Cube; crypto.news; Intersect fee framework; Chronicle of Philanthropy; Coinglass.
+**The rest:** 40 funders on the $49 plan ($24k) and four programme set-ups at $4k ($16k).
+
+At ADA $0.125 (13 Dec 2026). Plan and set-up prices are my targets. Sources: Intersect pages; Cardano Cube; crypto.news; Intersect fee framework; Chronicle of Philanthropy; Coinglass.
 
 ## 8. Milestone escrow decides when money leaves. A grant account decides where it goes.
 *Why pay 1%*
