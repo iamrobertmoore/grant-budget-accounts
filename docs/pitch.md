@@ -61,11 +61,11 @@ One of the two listed payees is the key's own address, so anyone can move 40 ADA
 
 Rates live in the contracts library's Settings. They're read only when money comes in, and the operator can't move, stop or claw back grant money. Source: docs.squads.so, pricing.
 
-## 7. Break-even is $20k a year. Four named programmes' fees alone cover it.
+## 7. Break-even is $20k a year. Four named programmes' fees would about cover it.
 *Unit economics*
 
 - **Funders already pay more** Intersect adds 3% to the treasury withdrawals it administers. Large private foundations spend 5.9% to 9% on administration.
-- **Fixed** One part-time maintainer, $20k a year: running it costs almost nothing, and sales and support are me. An audit, $30k to $60k, funded by a grant.
+- **Fixed** One part-time maintainer, $20k a year; sales and support are me. An audit, about $20k to $60k (my estimate), grant-funded.
 - **Per hub** A ₳28k hub pays ₳285 ($36). Signing 40 invoices at 15 minutes and $50 an hour: $500 (my assumption).
 
 | Named programme (public budget) | A year | 1% fee |
