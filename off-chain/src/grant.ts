@@ -1032,8 +1032,14 @@ export class Grant {
   async reclaim(funder: TxWallet): Promise<BuiltTx> {
     const utxos = await this.input.provider.fetchAddressUTxOs(this.scripts.holder);
     if (utxos.length === 0) throw new Error("Nothing to reclaim");
+    // A browser wallet signs only a transaction that spends one of its own
+    // addresses' coins, and the holder address (the funder's key with the
+    // admin guard's stake part) isn't one: spend one coin of the wallet's too.
+    const { utxos: own } = await this.builder.readPayer(funder);
+    const held = new Set(utxos.map((u) => `${u.input.txHash}#${u.input.outputIndex}`));
+    const mine = own.find((u) => !held.has(`${u.txHash}#${u.outputIndex}`));
     return this.builder.build(
-      utxos.map((utxo) => spend.pubKey({ utxo })),
+      [...utxos.map((utxo) => spend.pubKey({ utxo })), ...(mine ? [spend.pubKey({ utxo: toMeshUtxo(mine) })] : [])],
       { payer: funder },
     );
   }
