@@ -109,7 +109,7 @@ Proven elsewhere: on Ethereum, DAOs give teams capped budgets through Safe's all
 - **Funded teams paying contractors.** The team is the funder, so there's no procurement: one person opens a grant in three transactions and sends the contractor the audit link.
 - **Grant programmes, after an audit.** A mainnet pilot with one round, milestones on chain, and unspent money swept back at the end.
 
-No customers yet, and I haven't spoken to the committee. This is a hackathon build on preprod; the order above is the plan.
+No customers yet. I wrote to the committee on 15 Dec asking for a pilot with two or three hubs; no reply yet. This is a hackathon build on preprod; the order above is the plan.
 
 ## 11. Built so nobody can take more than the rules allow. Not the team, not me.
 *Built to be attacked*
