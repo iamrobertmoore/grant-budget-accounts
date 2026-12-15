@@ -51,3 +51,29 @@ export async function restore(): Promise<void> {
     localStorage.removeItem("wallet");
   }
 }
+
+/**
+ * The connected wallet, with its coins read from the chain rather than from
+ * the wallet: a browser wallet can keep listing coins a transaction spent
+ * minutes ago, and a payment built on one is refused. Falls back to the
+ * wallet's own list if the chain read fails.
+ */
+export function readingChain<W extends BrowserWallet>(wallet: W, fetchAddressUTxOs: (a: string) => Promise<unknown[]>): W {
+  return new Proxy(wallet, {
+    get(target, prop, receiver) {
+      if (prop === "getUtxos") {
+        return async () => {
+          try {
+            const used = await target.getUsedAddresses().catch(() => [] as string[]);
+            const addresses = [...new Set([await target.getChangeAddress(), ...used])];
+            return (await Promise.all(addresses.map((a) => fetchAddressUTxOs(a)))).flat();
+          } catch {
+            return target.getUtxos();
+          }
+        };
+      }
+      const v = Reflect.get(target, prop, receiver);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}

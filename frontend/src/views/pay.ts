@@ -17,7 +17,7 @@ import { ada, oneOf, short, tickerOf, toUnits } from "../format";
 import { status, verdictPanel } from "../status";
 import { engineConsole } from "../engine";
 import { gatesFor, replayFor } from "./replay";
-import { connected } from "../wallet";
+import { connected, readingChain } from "../wallet";
 import { payeeName } from "./audit";
 
 // Pay inside the rules, or try not to: three attempts that break one rule
@@ -37,7 +37,7 @@ type Signer = {
 async function signerFor(s: GrantState): Promise<Signer | null> {
   const me = connected();
   if (me && s.team.members.includes(me.keyHash)) {
-    return { label: `your wallet (${me.name})`, address: me.address, keyHash: me.keyHash, wallet: me.wallet };
+    return { label: `your wallet (${me.name})`, address: me.address, keyHash: me.keyHash, wallet: readingChain(me.wallet, (a) => provider.fetchAddressUTxOs(a)) };
   }
   const pub = publishedTeamKey(s.mintTx);
   if (!pub?.teamSigningKey) return null;
@@ -71,7 +71,9 @@ async function settle(address: string, tx: string): Promise<void> {
 function explain(e: unknown): string {
   const m = String((e as Error)?.message ?? e);
   if (/BadInputsUTxO|already been spent|InputsExhausted/i.test(m))
-    return "Someone else used the same key a moment ago. Wait a few seconds and try again.";
+    return /InputsExhausted/i.test(m)
+      ? `The signing wallet hasn't enough free coins for this payment's fee and collateral. (${m.slice(0, 160)})`
+      : "A coin this payment used was already spent, by someone else using the same key or by your own last transaction. Wait a few seconds and try again.";
   if (/insufficient|not enough|UTxO Balance/i.test(m))
     return "The signing key has too little ADA left for fees and collateral.";
   if (/declined|refused by user|user canceled/i.test(m)) return "You declined the signature in your wallet. Nothing was sent.";

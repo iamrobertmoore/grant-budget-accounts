@@ -5,7 +5,7 @@ import { type GrantState, grantFor, loadGrant } from "../data";
 import { append, clear, h } from "../dom";
 import { duration, short, tickerOf, toUnits } from "../format";
 import { status } from "../status";
-import { connected } from "../wallet";
+import { connected, readingChain } from "../wallet";
 
 // The funder's desk: top up, change the team or release a milestone tranche
 // (announce, then apply after the delay), close. Each action is one transaction signed in the funder's wallet.
@@ -62,7 +62,7 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
     return;
   }
   const grant = await grantFor(mintTx);
-  const funder = me.wallet;
+  const funder = readingChain(me.wallet, (a) => provider.fetchAddressUTxOs(a));
 
   // Top up
   const topAmount = h("input", { id: "top", inputmode: "decimal", value: "50", autocomplete: "off" });
