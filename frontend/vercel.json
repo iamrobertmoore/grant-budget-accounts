@@ -1,13 +1,31 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/koios/:path*", "destination": "https://preprod.koios.rest/api/v1/:path*" }],
+  "rewrites": [
+    {
+      "source": "/koios/:path*",
+      "destination": "https://preprod.koios.rest/api/v1/:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/hub",
+      "destination": "/#/g/e3f0fde2f70b14079f66ebad4afc1f097123bc2d15f4b94cc613517ba3bebb40",
+      "permanent": false
     }
   ]
 }
