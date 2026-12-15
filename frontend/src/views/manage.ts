@@ -173,7 +173,18 @@ export async function manageView(root: HTMLElement, mintTx: string): Promise<voi
   const frozen = s.team.members.length === 0;
   const noticePending = s.pending?.members.length === 0;
   let closeBody: HTMLElement;
-  if (frozen) {
+  if (!s.open) {
+    // Closed: the account is gone. What can be left are the script deposits.
+    const reclaim = h("button", { class: "btn secondary", type: "button" }, "Reclaim the script deposits");
+    reclaim.addEventListener("click", async () => {
+      busy(reclaim, true);
+      await send(closeOut, "Returned", "script deposits", () => grant.reclaim(funder));
+      busy(reclaim, false);
+    });
+    closeBody = h("div", { class: "form" },
+      h("p", { class: "muted small" }, "This grant is closed and what was left has gone back to you. The scripts it published on chain hold refundable deposits (about 60 ADA): reclaim them here. If they're already back, the page says there's nothing to reclaim."),
+      h("div", { class: "row" }, reclaim), closeOut);
+  } else if (frozen) {
     const closeBtn = h("button", { class: "btn secondary", type: "button" }, `Close and take back ${s.fmt(s.balance)}`);
     closeBtn.addEventListener("click", async () => {
       if (!confirm(`Close this grant? ${s.fmt(s.balance)} goes back to ${short(grant.deployment.refundAddress, 12, 8)}. This cannot be undone.`)) return;
