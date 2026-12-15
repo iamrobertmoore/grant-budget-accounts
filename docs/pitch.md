@@ -23,7 +23,7 @@ Sources: docs.projectcatalyst.io, Fund 14 parameters; Cardano Forum, Fund 14 res
 ## 3. The funder pays, on chain. First customer to win: Intersect's community hubs.
 *Who pays*
 
-- **Intersect's community hubs** ₳1.3M in the 2025 budget kept 46 local hubs going. The committee's minutes (31 Mar 2026) note “a lack of granular data on spending.” Each hub's audit page is that data, and the caps act before money moves. **The first customer I'm going after.**
+- **Intersect's community hubs** ₳1.3M in 2025 funded 46 local hubs. Reviewing that round (31 Mar 2026), the committee noted “a lack of granular data on spending” and is rebuilding hubs around accountability. Each hub's audit page is that data, and the caps act before money moves. **The first customer I'm going after.**
 - **Committees and sub-granters** Anyone paying out treasury money in small pieces, asked in public where it went. One audit link per grant answers that. A grant owned by a 2-of-3 committee (mine, for the demo) runs on preprod.
 - **Teams that got a grant** A funded team paying contractors or a protocol paying contributors: a budget per payee instead of a signature per invoice, milestones held back until delivered.
 
@@ -80,16 +80,16 @@ Rates live in the contracts library's Settings. They're read only when money com
 
 At ADA $0.125 (13 Dec 2026). Plan and set-up prices are my targets. Sources: Intersect pages; Cardano Cube; crypto.news; Intersect fee framework; Chronicle of Philanthropy; Coinglass.
 
-## 8. Milestone escrow decides when money leaves. A grant account decides where it goes.
+## 8. Most ways of paying a grant control when money leaves. A grant account also controls where it goes.
 *Why pay 1%*
 
-|  | Plain wallet | Committee multisig | Milestone escrow | Grant account |
-|---|---|---|---|---|
-| Team pays its own invoices | Yes | No, the committee signs each one | Yes, once a tranche is released | Yes |
-| Off-list or over-cap payments refused | No | Only by reading every invoice | No, a released tranche is the team's to spend | Yes: per payment, per week, per payee |
-| Later tranches held back until a milestone | No | By not signing | Yes | Yes, released on chain after notice |
-| Unspent money comes back | If the team agrees | Yes | Only what wasn't released | Yes, the close refunds everything |
-| Every payment checkable against rules | No rules to check | No rules to check | Releases only | Yes, from one link |
+|  | Plain wallet | Committee multisig | Grant account |
+|---|---|---|---|
+| Team pays its own invoices | Yes | No, the committee signs each one | Yes |
+| Off-list or over-cap payments refused | No | Only by reading every invoice | Yes: per payment, per week, per payee |
+| Later tranches held back until a milestone | No | By not signing | Yes, released on chain after notice |
+| Unspent money comes back | If the team agrees | Yes | Yes, the close refunds everything |
+| Every payment checkable against rules | No rules to check | No rules to check | Yes, from one link |
 
 None of these checks the work. A listed contractor can be paid for nothing, up to the caps, so the funder picks payees with care. 1% of a 50,000 ADA grant is 500 ADA, about $63 today.
 
@@ -145,7 +145,7 @@ contracts-library v0.2.0 · Aiken · MeshJS · Yaci devnet · Koios · github.co
 - **Who asked for this?** Nobody directly, and there are no letters of intent. Intersect's community committee wrote in its own minutes that it lacks granular data on hub spending; that's the first conversation.
 - **What if the team and a contractor collude?** Inside the caps, nothing stops them, and I say so. The funder picks the payees, the weekly cap bounds the loss, milestones hold the rest back, and the funder can close with notice.
 - **Why not Intersect's open treasury contracts?** They're built for one treasury, an administrator and set-up per project. A small committee would need its own deployment and audit; here a grant is three transactions.
-- **Why not milestone escrow?** Escrow decides when money leaves; once a tranche is out, nothing limits where it goes. This account does both: `tranche_floor` is the milestone lock, inside the payee list and caps.
+- **Why not just pay in stages?** Stages decide when money leaves; once a stage is paid out, nothing limits where it goes. This account does both: `tranche_floor` is the milestone lock, inside the payee list and caps.
 
 ## 15. Three things would get this to a first paying round
 *The ask*
