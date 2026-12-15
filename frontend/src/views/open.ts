@@ -24,18 +24,6 @@ const STABLE_FLOAT = 20n * ADA;
 const STEPS = ["Team, guard and seed", "Scripts published on chain", "Account minted and funded"];
 const TRANCHE_STEPS = ["Team, guard and seed", "Milestone lock set", "Scripts published on chain", "Account minted and funded"];
 
-/** Wait (up to about 3 minutes) until the wallet lists an output of `tx`. */
-async function walletSees(wallet: { getUtxos(): Promise<{ input: { txHash: string } }[]> }, tx: string): Promise<void> {
-  for (let i = 0; i < 60; i++) {
-    try {
-      if ((await wallet.getUtxos()).some((u) => u.input.txHash === tx)) return;
-    } catch {
-      // A wallet that can't list its UTxOs right now: try again.
-    }
-    await new Promise((r) => setTimeout(r, 3000));
-  }
-}
-
 export function openView(root: HTMLElement): void {
   const me = connected();
   const protocol = protocolDeployment();
@@ -51,13 +39,18 @@ export function openView(root: HTMLElement): void {
     return h("div", { class: "input-unit" }, input, tag);
   };
   const budgetSel = h("select", { id: "budget" }, h("option", { value: "ada" }, "ADA"));
-  const budgetField = h("label", { class: "field", for: "budget", hidden: true }, "Budget in", budgetSel,
-    h("span", { class: "hint" }, stable ? `${stable.ticker} is a test stablecoin with no value. A ${stable.ticker} grant also holds ${ada(STABLE_FLOAT)} for the ADA each payment must carry.` : ""));
-  if (stable && me) {
+  const stableOpt = stable ? h("option", { value: "stable", disabled: true }, `${stable.ticker} (none in this wallet)`) : null;
+  if (stableOpt) budgetSel.append(stableOpt);
+  const budgetHint = h("span", { class: "hint" }, stable
+    ? `A grant can count in a stablecoin. Here that's ${stable.ticker}, a test token with no value; hold some in this wallet to choose it.`
+    : "");
+  const budgetField = h("label", { class: "field", for: "budget" }, "Budget in", budgetSel, budgetHint);
+  if (stable && stableOpt && me) {
     void me.wallet.getBalance().then((assets) => {
       if (!assets.some((a) => a.unit === stable.unit && BigInt(a.quantity) > 0n)) return;
-      budgetSel.append(h("option", { value: "stable" }, stable.ticker));
-      budgetField.hidden = false;
+      stableOpt.disabled = false;
+      stableOpt.textContent = stable.ticker;
+      budgetHint.textContent = `${stable.ticker} is a test stablecoin with no value. A ${stable.ticker} grant also holds ${ada(STABLE_FLOAT)} for the ADA each payment must carry.`;
     }).catch(() => undefined);
   }
   budgetSel.addEventListener("change", () => {
@@ -91,6 +84,19 @@ export function openView(root: HTMLElement): void {
   updateFee();
 
   const steps = h("ol", { class: "steps", "aria-live": "polite" });
+  // What's happening now, with a clock while the chain works, so a slow step never looks stuck.
+  const status = h("p", { class: "muted small", style: "margin-top:10px", "aria-live": "polite" });
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  const say = (text: string, clock = false) => {
+    if (ticking) clearInterval(ticking);
+    ticking = undefined;
+    status.textContent = text;
+    if (!clock) return;
+    const start = Date.now();
+    const tick = () => { status.textContent = `${text}: ${Math.round((Date.now() - start) / 1000)} s`; };
+    tick();
+    ticking = setInterval(tick, 1000);
+  };
   const out = h("div", { "aria-live": "polite" });
   const go = h("button", { class: "btn", type: "submit", disabled: !me || !protocol }, "Sign and open the grant");
 
@@ -139,7 +145,9 @@ export function openView(root: HTMLElement): void {
     go.setAttribute("aria-busy", "true");
     const hashes: string[] = [];
     steps4 = locked > 0n;
+    const total = steps4 ? 4 : 3;
     drawSteps(0, hashes);
+    say("Preparing transaction 1…");
     try {
       const { mintTx } = await Grant.open({
         provider,
@@ -152,15 +160,15 @@ export function openView(root: HTMLElement): void {
         ...(rules.budget ? { lovelace: STABLE_FLOAT, amount: value } : { lovelace: value }),
         locked,
         submit: async (built) => {
+          say(`Sign transaction ${hashes.length + 1} of ${total} in your wallet.`);
           await built.sign();
           const tx = await provider.submitTx(built.signedTx!);
           hashes.push(tx);
+          say(`Transaction ${hashes.length} of ${total} sent. Waiting for the chain to include it, usually under a minute`, true);
           drawSteps(hashes.length - 1, hashes);
           await confirmed(tx);
-          // The chain has it; wait for the wallet too, or it may offer a coin
-          // this transaction spent as the next one's collateral.
-          await walletSees(w.wallet, tx);
           drawSteps(hashes.length, hashes);
+          say(`Preparing transaction ${hashes.length + 1}…`);
           return tx;
         },
       });
@@ -169,9 +177,12 @@ export function openView(root: HTMLElement): void {
     } catch (e) {
       const m = String((e as Error)?.message ?? e);
       out.append(h("div", { class: "notice error" },
-        /declined|cancel/i.test(m) ? "You declined a signature. " : `${m.length > 300 ? `${m.slice(0, 300)}…` : m} `,
+        /declined|cancel/i.test(m) ? "You declined a signature. "
+          : /shut ?down|no longer be used|disconnect/i.test(m) ? "Your wallet disconnected from the page (wallets do this after a while). Reload the page, connect again and retry. "
+          : `${m.length > 300 ? `${m.slice(0, 300)}…` : m} `,
         hashes.length ? "Transactions already on chain stay there; the grant is not open until the last one lands." : "Nothing was sent."));
     } finally {
+      say("");
       go.disabled = false;
       go.removeAttribute("aria-busy");
     }
@@ -192,6 +203,7 @@ export function openView(root: HTMLElement): void {
     feeNote,
     h("div", { class: "row" }, go, me ? h("span", { class: "muted small" }, `Funder: ${short(me.address, 12, 8)}. Everything left returns here on close.`) : null),
     steps,
+    status,
     out,
   );
 
