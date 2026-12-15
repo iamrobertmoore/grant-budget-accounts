@@ -525,6 +525,9 @@ export class Grant {
     const builder = new TxBuilder({ network: input.network, provider: input.provider });
     const networkId = networkIdOf(input.network);
     const opening: string[] = [];
+    // Every transaction built so far: the next build skips the coins they
+    // spent, even while the wallet or the indexer still lists them.
+    const built: BuiltTx[] = [];
 
     // 0. A committee funder: register its native script's stake credential
     // (once per committee), so its zero withdrawals can authorise.
@@ -533,8 +536,9 @@ export class Grant {
       const reward = serializeRewardAddress(resolveNativeScriptHash(native), true, networkId);
       const reg = await builder.build(
         [certificate.stakeRegistration({ stake: reward, witness: { native } })],
-        { payer: input.funder },
+        { payer: input.funder, after: [...built] },
       );
+      built.push(reg);
       opening.push(await input.submit(reg));
     }
 
@@ -586,8 +590,9 @@ export class Grant {
         registerWithdrawalScript(guardScript("admin", basis, networkId)),
         output({ address: holder, value: { lovelace: SEED_LOVELACE } }),
       ],
-      { payer: input.funder },
+      { payer: input.funder, after: [...built] },
     );
+    built.push(first);
     const firstTx = await input.submit(first);
     let seedUtxo: UTxO | undefined;
     // A public indexer can serve the tx before its address index catches up.
@@ -624,8 +629,9 @@ export class Grant {
           ),
           basis.funderMultisig ? approval.parts : [],
         ],
-        { payer: input.funder },
+        { payer: input.funder, after: [...built] },
       );
+      built.push(release);
       tranches.refTx = await input.submit(release);
       opening.push(tranches.refTx);
     }
@@ -640,8 +646,9 @@ export class Grant {
           scriptRef: script,
         }),
       ),
-      { payer: input.funder },
+      { payer: input.funder, after: [...built] },
     );
+    built.push(refs);
     const refsTx = await input.submit(refs);
 
     // 3. The account, funded, with the fee paid.
@@ -678,7 +685,7 @@ export class Grant {
         ],
         await grant.refs(),
       ),
-      { payer: input.funder },
+      { payer: input.funder, after: [...built] },
     );
     const mintTx = await input.submit(mint);
     return { grant, txs: [...opening, refsTx, mintTx], mintTx, fee, assetFee };
